@@ -1,0 +1,123 @@
+// 后台：AI 模拟盘的结算和自动模拟下注。
+// - 结算：每次拿到某主播的最新题目（追踪直播间的记录、页面上的刷新、定时检查），把这个主播未结算的单按结果算盈亏。
+// - 自动模拟：设置里打开「自动模拟下注」后，看到新的进行中题目就让接入的模型自己分析、选因子、调用 paper_bet。
+import { fetchNavWbi, fetchProphets } from '../api/endpoints';
+import { runChat } from '../ai/chat';
+import { loadPaper, loadSettings, savePaper } from '../app/storage';
+import { settlePaper, type PaperBet } from '../domain/paper';
+import { ProphetStatus, type Prophet } from '../domain/types';
+import { runTool } from './mcp';
+
+export interface RoomRef {
+  anchorUid: number;
+  roomId: number;
+  anchorName: string;
+}
+
+/** 正在让 AI 决定的题（同一题不重复触发） */
+const deciding = new Set<string>();
+
+/** 拿到某主播最新的题目：结算这个主播未结算的单，必要时触发自动模拟 */
+export async function observeProphets(room: RoomRef, prophets: readonly Prophet[]): Promise<void> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const all = await loadPaper();
+  const open = all.filter((b) => b.status === 'open' && b.anchorUid === room.anchorUid);
+  const changed = settlePaper(open, prophets, nowSec);
+  if (changed.length) await savePaper(changed);
+
+  const s = await loadSettings();
+  if (!s.autoPaper || !s.allowPaperBet || !s.ai.apiKey || !s.ai.model) return;
+  const decided = new Set(all.filter((b) => !b.real).map((b) => b.id));
+  // 离截止至少 20 秒，否则来不及分析
+  const fresh = prophets.filter(
+    (p) => p.status === ProphetStatus.Ongoing && p.countDown - nowSec > 20 && !decided.has(p.id) && !deciding.has(p.id),
+  );
+  if (fresh.length) void autoDecide(room, fresh);
+}
+
+async function autoDecide(room: RoomRef, prophets: Prophet[]): Promise<void> {
+  for (const p of prophets) deciding.add(p.id);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const list = prophets
+    .map(
+      (p) =>
+        `- prophet_id ${p.id}：「${p.question}」A=${p.answerA || '能'}，B=${p.answerB || '不能'}，门票 ${p.ticket}，现在人数 A ${p.countA} : B ${p.countB}，还剩 ${p.countDown - nowSec} 秒`,
+    )
+    .join('\n');
+  const prompt = [
+    `【自动模拟下注】${room.anchorName || '主播'} 的直播间（room_id ${room.roomId}）出了新题：`,
+    list,
+    '',
+    '像量化交易一样自己做决定，不花真硬币：',
+    '1. list_factors 看逻辑库；get_paper_bets 看你之前模拟盘的成绩。',
+    '2. 用 run_strategy（带 room_id、anchor_name；用 use_factors / extra_rules 比较不同因子组合）找出在这个主播历史上真正有效的因子。',
+    '3. 有可能的话可以写新规则：先用 extra_rules 回测，确实有效、且有编辑逻辑库的权限时再 save_factor 保存。',
+    '4. 每道题都必须调用一次 paper_bet：side 选 A、B 或 SKIP（没有优势就 SKIP），factors 填依据的因子 id，reason 写一两句理由。',
+    '时间有限，工具调用尽量少。绝对不要调用 place_bet。最后用一句话总结。',
+  ].join('\n');
+  try {
+    const s = await loadSettings();
+    const text = await runChat(
+      s.ai,
+      [{ role: 'user', content: prompt }],
+      { roomId: room.roomId, anchorName: room.anchorName },
+      (name, args) => (name === 'place_bet' ? Promise.reject(new Error('自动模拟时不能真实下注')) : runTool(name, args)),
+      () => {},
+      AbortSignal.timeout(180_000),
+    );
+    await markAuto(room, prophets, text);
+  } catch (e) {
+    await markAuto(room, prophets, `自动分析失败：${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    for (const p of prophets) deciding.delete(p.id);
+  }
+}
+
+/** 这批题里 AI 记了的单标成自动；没记的补一笔「跳过」，免得下次再触发 */
+async function markAuto(room: RoomRef, prophets: Prophet[], text: string): Promise<void> {
+  const byId = new Map((await loadPaper()).filter((b) => !b.real).map((b) => [b.id, b]));
+  const nowSec = Math.floor(Date.now() / 1000);
+  await savePaper(
+    prophets.map(
+      (p): PaperBet => {
+        const old = byId.get(p.id);
+        if (old) return { ...old, auto: true };
+        return {
+          id: p.id,
+          real: false,
+          auto: true,
+          anchorUid: room.anchorUid,
+          roomId: room.roomId,
+          anchorName: room.anchorName,
+          question: p.question,
+          answerA: p.answerA,
+          answerB: p.answerB,
+          ticket: p.ticket,
+          side: 0,
+          factors: [],
+          reason: text.slice(0, 500),
+          at: nowSec,
+          countsAtBet: { a: p.countA, b: p.countB },
+          status: 'skip',
+        };
+      },
+    ),
+  );
+}
+
+/** 定时检查：还有未结算的单就去拉对应主播的题目 */
+export async function settleStale(): Promise<void> {
+  const open = (await loadPaper()).filter((b) => b.status === 'open');
+  if (!open.length) return;
+  const { uid } = await fetchNavWbi();
+  if (!uid) return;
+  const rooms = new Map(open.map((b) => [b.anchorUid, { anchorUid: b.anchorUid, roomId: b.roomId, anchorName: b.anchorName }]));
+  for (const room of rooms.values()) {
+    try {
+      const { prophets } = await fetchProphets(room.anchorUid, uid);
+      await observeProphets(room, prophets);
+    } catch {
+      // 网络失败下次再试
+    }
+  }
+}

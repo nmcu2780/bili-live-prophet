@@ -1,0 +1,5 @@
+node_modules/
+dist/
+测试/
+素材/
+*.zip

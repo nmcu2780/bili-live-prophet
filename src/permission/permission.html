@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>授权访问模型接口</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #1f1f27;
+        color: #e8e8ec;
+        font: 14px/1.6 -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 8px;
+      }
+      code {
+        background: #2a2a33;
+        padding: 2px 6px;
+        border-radius: 4px;
+      }
+      p {
+        color: #9b9ba5;
+      }
+      button {
+        margin-top: 12px;
+        padding: 8px 18px;
+        border: none;
+        border-radius: 6px;
+        background: #ff6699;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      #result {
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>授权访问模型接口</h1>
+    <div>扩展需要访问 <code id="origin"></code> 才能调用你填的模型。</div>
+    <p>只授权这一个地址；API Key 只在扩展后台使用，不会发给 B 站页面。</p>
+    <button id="grant">授权</button>
+    <div id="result"></div>
+    <script src="permission.js"></script>
+  </body>
+</html>

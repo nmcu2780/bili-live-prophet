@@ -1,0 +1,33 @@
+# 推送 v* 标签时：类型检查 + 测试 + 构建，把扩展打成 zip 发布到 Releases
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: 打包
+        run: |
+          test "v$(node -p "require('./manifest.json').version")" = "$GITHUB_REF_NAME" || { echo "manifest.json 的版本和标签不一致"; exit 1; }
+          npm run package
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "bili-live-prophet-$GITHUB_REF_NAME.zip" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "下载 \`bili-live-prophet-$GITHUB_REF_NAME.zip\`，解压后在浏览器扩展管理页打开「开发者模式」，点「加载已解压的扩展程序」选择解压出的文件夹。详见 README。"

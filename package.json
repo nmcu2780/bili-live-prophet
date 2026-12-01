@@ -1,0 +1,29 @@
+{
+  "name": "bili-live-prophet",
+  "version": "1.10.1",
+  "private": true,
+  "description": "B站直播间预言：在网页端直播间使用预言（竞猜）功能的浏览器扩展",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "stable": "npm run check && npm test && node build.mjs --stable",
+    "package": "node build.mjs && rm -f bili-live-prophet-v$npm_package_version.zip && cd dist && zip -qr ../bili-live-prophet-v$npm_package_version.zip .",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "dependencies": {
+    "lightweight-charts": "^5.3.0"
+  }
+}
