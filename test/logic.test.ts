@@ -71,6 +71,33 @@ describe('因子决策', () => {
 });
 
 describe('回测', () => {
+  it('同一轮的另一道题不算历史：结果一样的两道题不会互相「泄题」', () => {
+    // 每轮两道题同时开、结果相同；「顺着上一题」如果能看到同轮的题，第二道就会全对
+    const items = [
+      item(10, 10, 1, { t: 100 }),
+      item(10, 10, 1, { t: 100 }),
+      item(10, 10, 2, { t: 400 }),
+      item(10, 10, 2, { t: 401 }),
+    ];
+    const logic = selectFactors(defaultLogic(), []);
+    logic.custom.push(parseCustomFactor({ name: 'last', conditions: [{ feature: 'last_result', op: '>=', value: 1 }], side: 'follow_last' }, 1));
+    const r = backtest(items, strategyDecider(logic));
+    // 第二轮两道都按第一轮的结果押 A，全错；第一轮没有历史不下注
+    expect(r.trades.map((t) => [t.item.t, t.side, t.gain])).toEqual([
+      [400, 1, -10],
+      [401, 1, -10],
+    ]);
+  });
+
+  it('距上一轮的分钟数', () => {
+    const logic = selectFactors(defaultLogic(), []);
+    logic.custom.push(parseCustomFactor({ name: 'gap', conditions: [{ feature: 'gap_min', op: '>=', value: 8 }], side: 'A' }, 1));
+    const prior = [item(1, 1, 2, { t: 1000 })];
+    expect(decide(item(5, 5, 1, { t: 1000 + 9 * 60 }), prior, logic).side).toBe(1);
+    expect(decide(item(5, 5, 1, { t: 1000 + 3 * 60 }), prior, logic).side).toBeNull();
+    expect(decide(item(5, 5, 1, { t: 1000 + 9 * 60 }), [], logic).side).toBeNull();
+  });
+
   it('每题押一张门票：猜对按人数比得额外硬币，猜错亏门票；记录最大回撤', () => {
     const items = [item(20, 80, 2), item(20, 80, 2), item(25, 75, 1)];
     const r = backtest(items, () => 1);

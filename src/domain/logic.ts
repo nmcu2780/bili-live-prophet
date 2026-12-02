@@ -225,6 +225,7 @@ export const FEATURES: readonly FeatureSpec[] = [
   { key: 'streak_len', label: '这个主播最近连续同一边赢的题数' },
   { key: 'streak_side', label: '连续赢的是哪一边（1 = A，2 = B，0 = 没有）' },
   { key: 'hour', label: '本地时间的小时（0–23）' },
+  { key: 'gap_min', label: '距这个主播上一轮开题过了多少分钟（上一轮拖得久说明那把打得久）；没有上一轮时条件不成立' },
   { key: 'question', label: '题目文字', text: true },
 ];
 
@@ -305,6 +306,10 @@ function featureValue(c: Condition, item: BtItem, prior: readonly BtItem[]): num
       return streak().len;
     case 'streak_side':
       return streak().side;
+    case 'gap_min': {
+      const last = prior.at(-1);
+      return last ? (item.t - last.t) / 60 : null;
+    }
     case 'hour':
       return new Date(item.t * 1000).getHours();
     case 'question':
@@ -429,6 +434,7 @@ const SHORT_FEATURE: Record<string, string> = {
   streak_len: '连胜长度',
   streak_side: '连胜一边',
   hour: '小时',
+  gap_min: '距上一轮分钟',
   question: '题目',
 };
 
@@ -612,7 +618,7 @@ export function liveSignals(
     .map((p) => {
       const item: BtItem = {
         id: p.id,
-        t: nowSec,
+        t: p.pushTime || nowSec,
         anchor,
         question: p.question,
         ticket: p.ticket,
@@ -651,6 +657,12 @@ export interface BacktestResult {
 
 export type Decider = (item: BtItem, prior: readonly BtItem[]) => Side | null;
 
+/**
+ * 同一轮的题（主播常常一次开两道，结果总是一样）几乎同时开盘、同时结算；时间相差这么多秒以内的算同一轮。
+ * 回测时同一轮的另一道题不能当作「历史」，否则等于提前知道了答案。
+ */
+export const ROUND_SEC = 90;
+
 /** items 需时间升序；period 外的题不下注，但仍作为后面题目的「历史」 */
 export function backtest(items: readonly BtItem[], decider: Decider, inRange: (it: BtItem) => boolean = () => true): BacktestResult {
   const priors = new Map<string, BtItem[]>();
@@ -664,7 +676,10 @@ export function backtest(items: readonly BtItem[], decider: Decider, inRange: (i
     const prior = priors.get(it.anchor) ?? [];
     if (inRange(it)) {
       total++;
-      const side = decider(it, prior);
+      // 只看更早的轮次（去掉同一轮已经排在前面的那道题）
+      const cutoff = it.t - ROUND_SEC;
+      const visible = prior.length && prior.at(-1)!.t > cutoff ? prior.filter((x) => x.t <= cutoff) : prior;
+      const side = decider(it, visible);
       if (side) {
         const gain = betGain(it, side);
         trades.push({ item: it, side, gain });
