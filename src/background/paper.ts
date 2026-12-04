@@ -2,7 +2,7 @@
 // - 结算：每次拿到某主播的最新题目（追踪直播间的记录、页面上的刷新、定时检查），把这个主播未结算的单按结果算盈亏。
 // - 自动模拟：设置里打开「自动模拟下注」后，看到新的进行中题目就让接入的模型自己分析、选因子、调用 paper_bet。
 import { fetchNavWbi, fetchProphets } from '../api/endpoints';
-import { runChat } from '../ai/chat';
+import { runChat, type RunTool } from '../ai/chat';
 import { loadPaper, loadSettings, savePaper } from '../app/storage';
 import { settlePaper, type PaperBet } from '../domain/paper';
 import { ProphetStatus, type Prophet } from '../domain/types';
@@ -55,54 +55,73 @@ async function autoDecide(room: RoomRef, prophets: Prophet[]): Promise<void> {
     '4. 每道题都必须调用一次 paper_bet：side 选 A、B 或 SKIP（没有优势就 SKIP），factors 填依据的因子 id，reason 写一两句理由。',
     '时间有限，工具调用尽量少。绝对不要调用 place_bet。最后用一句话总结。',
   ].join('\n');
+  // 这一轮由自动模拟记下的单；别人（对话里的 AI、MCP）先记的单不归它
+  const recorded = new Set<string>();
+  const run: RunTool = async (name, args) => {
+    if (name === 'place_bet') throw new Error('自动模拟时不能真实下注');
+    if (name === 'paper_bet') {
+      // 分析途中用户关掉了自动模拟：不再下单
+      if (!(await loadSettings()).autoPaper) throw new Error('用户已经关闭自动模拟下注，不要再下单');
+      const result = await runTool(name, args);
+      recorded.add(String(args.prophet_id ?? ''));
+      return result;
+    }
+    return runTool(name, args);
+  };
   try {
     const s = await loadSettings();
     const text = await runChat(
       s.ai,
       [{ role: 'user', content: prompt }],
       { roomId: room.roomId, anchorName: room.anchorName },
-      (name, args) => (name === 'place_bet' ? Promise.reject(new Error('自动模拟时不能真实下注')) : runTool(name, args)),
+      run,
       () => {},
       AbortSignal.timeout(180_000),
     );
-    await markAuto(room, prophets, text);
+    await markAuto(room, prophets, text, recorded);
   } catch (e) {
-    await markAuto(room, prophets, `自动分析失败：${e instanceof Error ? e.message : String(e)}`);
+    await markAuto(room, prophets, `自动分析失败：${e instanceof Error ? e.message : String(e)}`, recorded);
   } finally {
     for (const p of prophets) deciding.delete(p.id);
   }
 }
 
-/** 这批题里 AI 记了的单标成自动；没记的补一笔「跳过」，免得下次再触发 */
-async function markAuto(room: RoomRef, prophets: Prophet[], text: string): Promise<void> {
+/**
+ * 这批题里自动模拟记下的单标成自动；没人记过的补一笔「跳过」，免得下次再触发。
+ * 别人先记的单保持原样；用户中途关掉了自动模拟就不补「跳过」。
+ */
+async function markAuto(room: RoomRef, prophets: Prophet[], text: string, recorded: ReadonlySet<string>): Promise<void> {
   const byId = new Map((await loadPaper()).filter((b) => !b.real).map((b) => [b.id, b]));
+  const stillOn = (await loadSettings()).autoPaper;
   const nowSec = Math.floor(Date.now() / 1000);
-  await savePaper(
-    prophets.map(
-      (p): PaperBet => {
-        const old = byId.get(p.id);
-        if (old) return { ...old, auto: true };
-        return {
-          id: p.id,
-          real: false,
-          auto: true,
-          anchorUid: room.anchorUid,
-          roomId: room.roomId,
-          anchorName: room.anchorName,
-          question: p.question,
-          answerA: p.answerA,
-          answerB: p.answerB,
-          ticket: p.ticket,
-          side: 0,
-          factors: [],
-          reason: text.slice(0, 500),
-          at: nowSec,
-          countsAtBet: { a: p.countA, b: p.countB },
-          status: 'skip',
-        };
-      },
-    ),
-  );
+  const changes: PaperBet[] = [];
+  for (const p of prophets) {
+    const old = byId.get(p.id);
+    if (old) {
+      if (recorded.has(p.id)) changes.push({ ...old, auto: true });
+      continue;
+    }
+    if (!stillOn) continue;
+    changes.push({
+      id: p.id,
+      real: false,
+      auto: true,
+      anchorUid: room.anchorUid,
+      roomId: room.roomId,
+      anchorName: room.anchorName,
+      question: p.question,
+      answerA: p.answerA,
+      answerB: p.answerB,
+      ticket: p.ticket,
+      side: 0,
+      factors: [],
+      reason: text.slice(0, 500),
+      at: nowSec,
+      countsAtBet: { a: p.countA, b: p.countB },
+      status: 'skip',
+    });
+  }
+  await savePaper(changes);
 }
 
 /** 定时检查：还有未结算的单就去拉对应主播的题目 */

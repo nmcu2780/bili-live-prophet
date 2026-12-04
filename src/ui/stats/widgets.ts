@@ -2,7 +2,6 @@
 import { dayKey, dayLabel, fmtSigned, fmtTime } from '../../domain/format';
 import { rowOutcome, type ProphetRow } from '../../domain/rows';
 import { fmtStake, type CoinMode } from '../../domain/settings';
-import { pct } from '../../domain/stats';
 import { ProphetStatus } from '../../domain/types';
 import { el } from '../dom';
 import { stakeBar } from '../prophetCard';
