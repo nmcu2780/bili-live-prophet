@@ -23,6 +23,7 @@ import { MCP_SCAN_ALARM, onMcpAlarm, syncMcp } from './mcp';
 import './ai';
 import { observeProphets, settleStale } from './paper';
 import { observeScene } from './scene';
+import { expandProphets } from './vanished';
 
 /** 直播期间拉取预言的间隔 */
 const RECORD_MS = 10_000;
@@ -77,11 +78,13 @@ async function recordOnce(c: Conn): Promise<void> {
       void balanceRecorder.record(balance + pendingStake(prophets));
     }
     c.cache ??= new Map((await loadRoomProphets(c.room.anchorUid)).map((p) => [p.id, p]));
-    const changed = mergeRoomProphets(c.cache, prophets, c.room, Math.floor(Date.now() / 1000));
+    // 我参与过的题结算后会从列表里消失：从我的历史里补回结果
+    const full = await expandProphets(c.room.anchorUid, uid, prophets, c.cache.values());
+    const changed = mergeRoomProphets(c.cache, full, c.room, Math.floor(Date.now() / 1000));
     for (const p of changed) c.cache.set(p.id, p);
     await saveRoomProphets(changed);
-    void observeProphets(c.room, prophets);
-    void observeScene(c.room, prophets);
+    void observeProphets(c.room, full);
+    void observeScene(c.room, full);
     if (state[c.room.roomId]?.error) setState(c.room.roomId, { error: '' });
   } catch (e) {
     setState(c.room.roomId, { error: `记录失败：${errText(e)}` });

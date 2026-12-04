@@ -7,6 +7,7 @@ import { loadPaper, loadSettings, savePaper } from '../app/storage';
 import { settlePaper, type PaperBet } from '../domain/paper';
 import { ProphetStatus, type Prophet } from '../domain/types';
 import { runTool } from './mcp';
+import { expandProphets } from './vanished';
 
 export interface RoomRef {
   anchorUid: number;
@@ -134,7 +135,7 @@ export async function settleStale(): Promise<void> {
   for (const room of rooms.values()) {
     try {
       const { prophets } = await fetchProphets(room.anchorUid, uid);
-      await observeProphets(room, prophets);
+      await observeProphets(room, await expandProphets(room.anchorUid, uid, prophets));
     } catch {
       // 网络失败下次再试
     }

@@ -10,7 +10,7 @@ import {
   savePvzLevel,
   savePvzTags,
 } from '../app/storage';
-import { nextAttempt, parsePvzLevelPage, pvzLevelUrl, type PvzLevel, type PvzTag } from '../domain/pvz';
+import { nextAttempt, parsePvzLevelPage, renumberAttempts, pvzLevelUrl, type PvzLevel, type PvzTag } from '../domain/pvz';
 import { ProphetStatus, type Prophet } from '../domain/types';
 import type { PvzRequest, PvzResult } from '../domain/pvzMessages';
 
@@ -86,8 +86,7 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
   }
   if (!info) info = await fetchPvzLevel(cur.level).catch(() => null);
 
-  // 给新开的题记下关卡（填关卡号之前开的题不算）
-  const nowSec = Math.floor(Date.now() / 1000);
+  // 给新开的题记下关卡（填关卡号之前开的题不算；从历史补回来的题没有开题时间，也不算——那是列表里早就有过的题）
   const session = [...tags.values()].filter((t) => t.session === cur.since && t.level === cur.level);
   const added: PvzTag[] = [];
   let snapshot: PvzTag['info'] = null;
@@ -96,7 +95,8 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
     snapshot = rest;
   }
   const open = prophets
-    .map((p) => ({ p, t: p.pushTime || p.publishTime || nowSec }))
+    .filter((p) => p.pushTime > 0)
+    .map((p) => ({ p, t: p.pushTime }))
     .filter(({ p, t }) => !tags.has(p.id) && t >= cur.since)
     .sort((a, b) => a.t - b.t);
   for (const { p, t } of open) {
@@ -110,10 +110,21 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
       info: snapshot,
     };
     added.push(tag);
-    tags.set(p.id, tag);
-    ownWrites.add(`pvz:tag:${room.anchorUid}:${p.id}`);
   }
-  await savePvzTags(added);
+  // 每一段都按时间重新编号：修正以前按旧规则算错的次数（只改编号变了的）
+  const bySession = new Map<number, PvzTag[]>();
+  for (const t of [...tags.values(), ...added]) {
+    const list = bySession.get(t.session);
+    if (list) list.push(t);
+    else bySession.set(t.session, [t]);
+  }
+  const fixed = [...bySession.values()].flatMap((list) => renumberAttempts(list));
+  const write = new Map([...added, ...fixed].map((t) => [t.prophetId, t]));
+  for (const t of write.values()) {
+    tags.set(t.prophetId, t);
+    ownWrites.add(`pvz:tag:${room.anchorUid}:${t.prophetId}`);
+  }
+  await savePvzTags([...write.values()]);
 }
 
 // 后台追踪和页面都会送题目来：按顺序处理，免得同一道题算两次

@@ -7,6 +7,7 @@ import { aiBaseUrl, type AiConfig } from '../domain/settings';
 import { runTool } from './mcp';
 import { observeProphets } from './paper';
 import { observeScene } from './scene';
+import { expandProphets } from './vanished';
 
 /** 模型接口地址对应的主机权限匹配串（端口不参与匹配） */
 export function originPattern(cfg: AiConfig): string | null {
@@ -38,8 +39,10 @@ async function openPermissionWindow(): Promise<void> {
 
 chrome.runtime.onMessage.addListener((msg: AiRequest, _sender, reply) => {
   if (msg?.type === 'paper-observe') {
-    void observeProphets(msg.room, msg.prophets);
-    void observeScene(msg.room, msg.prophets);
+    void expandProphets(msg.room.anchorUid, msg.uid, msg.prophets).then((full) => {
+      void observeProphets(msg.room, full);
+      void observeScene(msg.room, full);
+    });
     return false;
   }
   if (msg?.type === 'ai-permission') {

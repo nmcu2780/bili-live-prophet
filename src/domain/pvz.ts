@@ -45,8 +45,8 @@ export interface PvzTag {
   info: Omit<PvzLevel, 'fetchedAt'> | null;
 }
 
-/** 同一轮（同时开的两道题）之间最多隔多久（秒） */
-export const PVZ_ROUND_SEC = 90;
+/** 同一轮（同时开的两道题）之间最多隔多久（秒）：一轮的两道题前后差几秒，快的时候两轮只隔一分钟 */
+export const PVZ_ROUND_SEC = 30;
 
 /** 关卡页 */
 export const pvzLevelUrl = (id: number) => `https://www.pvzhe.com/levels/${id}`;
@@ -133,6 +133,20 @@ export function parsePvzLevelPage(html: string, id: number, nowSec: number): Pvz
 }
 
 // ---------- 尝试次数 ----------
+
+/** 按时间重新给一段里的题编号（第几次尝试）；返回编号变了的 */
+export function renumberAttempts(tags: readonly PvzTag[]): PvzTag[] {
+  const sorted = [...tags].sort((a, b) => a.t - b.t);
+  const changed: PvzTag[] = [];
+  let attempt = 0;
+  let lastT = -Infinity;
+  for (const t of sorted) {
+    if (t.t - lastT > PVZ_ROUND_SEC) attempt++;
+    lastT = t.t;
+    if (t.attempt !== attempt) changed.push({ ...t, attempt });
+  }
+  return changed;
+}
 
 /**
  * 新开的一道题是这一段的第几次尝试：和这一段最近一道题相隔不超过 PVZ_ROUND_SEC 算同一轮（同一次），否则加 1。

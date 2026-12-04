@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextAttempt, parsePvzLevelPage, pvzRates, pvzSessions, type PvzTag } from '../src/domain/pvz';
+import { nextAttempt, parsePvzLevelPage, pvzRates, pvzSessions, renumberAttempts, type PvzTag } from '../src/domain/pvz';
 import { decide, defaultLogic, parseCustomFactor, selectFactors, type BtItem } from '../src/domain/logic';
 
 /** 按官网关卡页的 Nuxt devalue 格式拼一页（对象里的值是数组下标） */
@@ -98,6 +98,17 @@ const tag = (id: string, session: number, attempt: number, t: number, clear = 10
     failures: 100 - clear,
     abandons: 0,
   },
+});
+
+describe('renumberAttempts', () => {
+  it('一分钟一轮的快速重开也分成不同的次数，只改编号错了的', () => {
+    const list = [tag('a', 1, 1, 100), tag('b', 1, 1, 104), tag('c', 1, 1, 160), tag('d', 1, 1, 163), tag('e', 1, 1, 220)];
+    expect(renumberAttempts(list).map((t) => [t.prophetId, t.attempt])).toEqual([
+      ['c', 2],
+      ['d', 2],
+      ['e', 3],
+    ]);
+  });
 });
 
 describe('pvzSessions', () => {

@@ -6,8 +6,8 @@ import type { ChatContext, ChatEvent, ChatTurn } from './chat';
 export type AiRequest =
   | { type: 'ai-test' }
   | { type: 'ai-permission' }
-  /** 页面拉到当前直播间的题目：后台结算模拟单、触发自动模拟 */
-  | { type: 'paper-observe'; room: { anchorUid: number; roomId: number; anchorName: string }; prophets: Prophet[] };
+  /** 页面拉到当前直播间的题目：后台结算模拟单、触发自动模拟、记 PvZ 关卡 */
+  | { type: 'paper-observe'; uid: number; room: { anchorUid: number; roomId: number; anchorName: string }; prophets: Prophet[] };
 
 export type AiTestResult = { ok: true; reply: string } | { ok: false; error: string; needPermission?: string };
 

@@ -160,15 +160,13 @@ export function createActions(roomId: string, store: Store): Actions {
       }
       store.set({ prophets, coins, ...(keepMsg ? {} : { msg: '' }) });
       if (balance !== null) void recordBalance(uid, balance + pendingStake(prophets));
-      // AI 模拟盘：让后台结算这个主播的模拟单、看到新题时自动模拟
-      if (store.state.settings.allowPaperBet) {
-        const { roomId, anchorName } = store.state;
-        const msg: AiRequest = { type: 'paper-observe', room: { anchorUid: anchorId, roomId, anchorName }, prophets };
-        try {
-          chrome.runtime.sendMessage(msg).catch(() => {});
-        } catch {
-          // 扩展被重载后旧页面的上下文失效
-        }
+      // 交给后台：结算这个主播的模拟单、看到新题时自动模拟、记 PvZ 关卡
+      const { roomId, anchorName } = store.state;
+      const msg: AiRequest = { type: 'paper-observe', uid, room: { anchorUid: anchorId, roomId, anchorName }, prophets };
+      try {
+        chrome.runtime.sendMessage(msg).catch(() => {});
+      } catch {
+        // 扩展被重载后旧页面的上下文失效
       }
     } catch (e) {
       store.set({ msg: `获取预言失败：${errText(e)}` });
