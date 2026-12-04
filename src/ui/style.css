@@ -168,6 +168,87 @@
   font-size: 12px;
 }
 
+.bli-body-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 场景插件 PvZ：当前关卡卡片 */
+.bli-pvz {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid rgba(224, 178, 90, 0.35);
+}
+
+.bli-pvz[hidden],
+.bli-pvz-info[hidden] {
+  display: none;
+}
+
+.bli-pvz-head,
+.bli-pvz-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bli-pvz-head {
+  justify-content: space-between;
+}
+
+.bli-pvz-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e0b25a;
+}
+
+.bli-pvz-row .bli-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.bli-pvz-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bli-pvz-name {
+  color: var(--text);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.bli-pvz-name:hover {
+  text-decoration: underline;
+}
+
+.bli-pvz-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bli-pvz-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.bli-pvz-attempt {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text);
+}
+
 .bli-body {
   flex: 1;
   min-height: 0;

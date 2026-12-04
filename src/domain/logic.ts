@@ -8,6 +8,7 @@ import type { HistoryRecord, Prophet, Side } from './types';
 import { ProphetStatus } from './types';
 import { finalCounts, roomProphetTime, type RoomProphet } from './room';
 import { odds } from './stats';
+import { pvzRates, type PvzTag } from './pvz';
 
 // ---------- 因子定义 ----------
 
@@ -37,6 +38,8 @@ export interface BtItem {
   a: number;
   b: number;
   result: Side | null;
+  /** 场景插件 PvZ：这道题当时的关卡和第几次尝试（用户填了关卡号才有） */
+  pvz?: PvzTag;
 }
 
 type Params = Record<string, ParamValue>;
@@ -227,7 +230,37 @@ export const FEATURES: readonly FeatureSpec[] = [
   { key: 'hour', label: '本地时间的小时（0–23）' },
   { key: 'gap_min', label: '距这个主播上一轮开题过了多少分钟（上一轮拖得久说明那把打得久）；没有上一轮时条件不成立' },
   { key: 'question', label: '题目文字', text: true },
+  // 场景插件 PvZ 杂交版（用户在面板里填了关卡号的题才有，其余题条件不成立）
+  { key: 'level_clear', label: 'PvZ：关卡通关率（%，官网 完成 ÷（完成 + 失败 + 放弃））' },
+  { key: 'level_fail', label: 'PvZ：关卡失败率（%）' },
+  { key: 'level_abandon', label: 'PvZ：关卡放弃率（%）' },
+  { key: 'level_plays', label: 'PvZ：关卡游玩次数（官网）' },
+  { key: 'level_attempt', label: 'PvZ：主播这一关第几次尝试' },
+  { key: 'level_tags', label: 'PvZ：关卡标签（用「、」连起来的文字，如 运气关、我是僵尸）', text: true },
+  {
+    key: 'anchor_clear_rate',
+    label: 'PvZ：这个主播最近 window 关里过关的比例（%；一关最后一轮开「能」算过关，开「不能」算放弃）；没有历史时条件不成立',
+    windowed: true,
+  },
+  { key: 'anchor_avg_attempts', label: 'PvZ：这个主播最近 window 关平均每关尝试几次', windowed: true },
 ];
+
+/** 主播过去打完的关（不含当前这一段）：每段的尝试次数和结局，按时间先后 */
+function pastSessions(item: BtItem, prior: readonly BtItem[]): { attempts: number; clear: boolean }[] {
+  const by = new Map<number, BtItem[]>();
+  for (const x of prior) {
+    if (!x.pvz || !x.result || x.pvz.session === item.pvz?.session) continue;
+    const list = by.get(x.pvz.session);
+    if (list) list.push(x);
+    else by.set(x.pvz.session, [x]);
+  }
+  return [...by.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, list]) => {
+      const last = list.reduce((m, x) => (x.t > m.t ? x : m));
+      return { attempts: last.pvz!.attempt, clear: last.result === 1 };
+    });
+}
 
 export const OPS = ['>', '>=', '<', '<=', '==', '!=', 'contains', 'not_contains'] as const;
 export type Op = (typeof OPS)[number];
@@ -314,6 +347,27 @@ function featureValue(c: Condition, item: BtItem, prior: readonly BtItem[]): num
       return new Date(item.t * 1000).getHours();
     case 'question':
       return item.question;
+    case 'level_clear':
+    case 'level_fail':
+    case 'level_abandon': {
+      const rates = item.pvz?.info ? pvzRates(item.pvz.info) : null;
+      if (!rates) return null;
+      return c.feature === 'level_clear' ? rates.clear : c.feature === 'level_fail' ? rates.fail : rates.abandon;
+    }
+    case 'level_plays':
+      return item.pvz?.info?.plays ?? null;
+    case 'level_attempt':
+      return item.pvz?.attempt ?? null;
+    case 'level_tags':
+      return item.pvz?.info ? item.pvz.info.tags.join('、') : null;
+    case 'anchor_clear_rate':
+    case 'anchor_avg_attempts': {
+      const past = pastSessions(item, prior).slice(-Math.max(1, Math.min(500, c.window ?? 20)));
+      if (!past.length) return null;
+      return c.feature === 'anchor_clear_rate'
+        ? (past.filter((x) => x.clear).length / past.length) * 100
+        : past.reduce((n, x) => n + x.attempts, 0) / past.length;
+    }
     default:
       return null;
   }
@@ -436,6 +490,14 @@ const SHORT_FEATURE: Record<string, string> = {
   hour: '小时',
   gap_min: '距上一轮分钟',
   question: '题目',
+  level_clear: '关卡通关率%',
+  level_fail: '关卡失败率%',
+  level_abandon: '关卡放弃率%',
+  level_plays: '关卡游玩数',
+  level_attempt: '第几次尝试',
+  level_tags: '关卡标签',
+  anchor_clear_rate: '主播近{w}关过关率%',
+  anchor_avg_attempts: '主播近{w}关平均尝试',
 };
 
 /** 「冷门占比% ≥ 20 且 小时 < 12 → 押 冷门一边」 */
@@ -576,10 +638,14 @@ export function buildItems(src: {
   history?: readonly HistoryRecord[];
   rooms?: readonly RoomProphet[];
   live?: { anchor: string; prophets: readonly Prophet[] };
+  /** 场景插件 PvZ 记下的每道题的关卡信息 */
+  pvz?: ReadonlyMap<string, PvzTag>;
 }): BtItem[] {
   const byId = new Map<string, BtItem>();
   const add = (it: BtItem) => {
-    if (!byId.has(it.id) && it.ticket > 0 && it.a + it.b > 0) byId.set(it.id, it);
+    if (byId.has(it.id) || it.ticket <= 0 || it.a + it.b <= 0) return;
+    const tag = src.pvz?.get(it.id);
+    byId.set(it.id, tag ? { ...it, pvz: tag } : it);
   };
   const result = (status: number, correct: number): Side | null =>
     status === ProphetStatus.Settled && (correct === 1 || correct === 2) ? correct : null;
@@ -611,6 +677,7 @@ export function liveSignals(
   items: readonly BtItem[],
   logic: LogicConfig,
   nowSec: number,
+  pvz?: ReadonlyMap<string, PvzTag>,
 ): { prophet: Prophet; decision: Decision }[] {
   const prior = items.filter((x) => x.anchor === anchor && x.result);
   return prophets
@@ -626,7 +693,8 @@ export function liveSignals(
         b: p.countB,
         result: null,
       };
-      return { prophet: p, decision: decide(item, prior, logic) };
+      const tag = pvz?.get(p.id);
+      return { prophet: p, decision: decide(tag ? { ...item, pvz: tag } : item, prior, logic) };
     });
 }
 

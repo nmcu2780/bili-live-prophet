@@ -65,7 +65,19 @@ export interface Settings {
   tracked: TrackedRoom[];
   /** 追踪的直播间开播时采集弹幕（研究用，存在本机） */
   danmuCollect: boolean;
+  /** 场景插件：主播 UID → 插件 id */
+  scenes: Record<string, SceneId>;
 }
+
+/** 场景插件：按直播间打开，给押注面板加对应场景的内容、给逻辑库加特征 */
+export const SCENES = [
+  {
+    id: 'pvz',
+    name: 'PvZ 杂交版（创意工坊关卡）',
+    desc: '押注面板上多一张「当前关卡」卡片：填工坊关卡号，从 www.pvzhe.com 取关卡的完成 / 失败 / 放弃人数和标签，每轮题目记下当时的关卡和第几次尝试；逻辑库多出关卡通关率、放弃率、尝试次数、标签、主播过关率等特征。',
+  },
+] as const;
+export type SceneId = (typeof SCENES)[number]['id'];
 
 export const DEFAULT_SETTINGS: Settings = {
   coinMode: 'people',
@@ -81,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   logic: defaultLogic(),
   tracked: [],
   danmuCollect: false,
+  scenes: {},
 };
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
@@ -116,6 +129,11 @@ export function normalizeSettings(raw: unknown): Settings {
     logic: normalizeLogic(r.logic),
     tracked,
     danmuCollect: bool(r.danmuCollect, DEFAULT_SETTINGS.danmuCollect),
+    scenes: Object.fromEntries(
+      Object.entries(r.scenes && typeof r.scenes === 'object' ? r.scenes : {}).filter(
+        ([k, v]) => /^\d+$/.test(k) && SCENES.some((x) => x.id === v),
+      ),
+    ),
   };
 }
 

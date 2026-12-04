@@ -5,6 +5,7 @@ import type { Actions } from '../app/actions';
 import type { State, Store } from '../app/store';
 import { showDialog } from './dialog';
 import { el } from './dom';
+import { createPvzCard } from './pvzCard';
 import { coinIcon, expectedGain, JOIN_ACT, renderProphetCard, tickCountdowns, type AiPick } from './prophetCard';
 
 export interface Panel {
@@ -105,6 +106,10 @@ export function createPanel(store: Store, actions: Actions): Panel {
 
   const msgBox = el('div', 'bli-msg');
   const body = el('div', 'bli-body');
+  // 场景插件卡片常驻在列表上面，列表重绘不碰它
+  const pvzCard = createPvzCard(actions);
+  const list = el('div', 'bli-body-list');
+  body.append(pvzCard.root, list);
 
   // 页脚：余额 | 展板（打开前先拉历史）
   const coinNum = el('span', 'bli-foot-coins');
@@ -164,8 +169,9 @@ export function createPanel(store: Store, actions: Actions): Panel {
       state.settings.showHistory !== prev?.settings.showHistory ||
       state.paper !== prev?.paper
     ) {
-      body.replaceChildren(...prophetNodes(state));
+      list.replaceChildren(...prophetNodes(state));
     }
+    if (state.pvz !== prev?.pvz) pvzCard.update(state);
 
     if (state.panelOpen !== prev?.panelOpen) {
       root.classList.toggle('bli-open', state.panelOpen);

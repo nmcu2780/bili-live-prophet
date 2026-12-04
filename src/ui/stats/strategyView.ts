@@ -170,7 +170,7 @@ export function createStrategyView(store: Store): StrategyView {
     show() {
       out.replaceChildren(el('div', 'bli-set-hint', '加载数据中…'));
       void loadItems(store.state).then((loaded) => {
-        items = loaded;
+        items = loaded.items;
         const prev = anchorSel.value;
         const anchors = [...new Set(items.map((i) => i.anchor))].filter(Boolean);
         const all = el('option', '', `全部主播（${items.length} 题）`);

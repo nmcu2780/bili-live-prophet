@@ -6,7 +6,7 @@ import type { RoomTrackState } from '../app/storage';
 import type { State, Store } from '../app/store';
 import { DANMU_KEEP_DAYS, type DanmuRequest, type DanmuRoomStats } from '../domain/danmu';
 import { fmtBytes, fmtTime } from '../domain/format';
-import { AI_PROVIDERS, COIN_MODES, type AiProvider, type TrackedRoom } from '../domain/settings';
+import { AI_PROVIDERS, COIN_MODES, SCENES, type AiProvider, type TrackedRoom } from '../domain/settings';
 import { showDialog } from './dialog';
 import { el } from './dom';
 import { divider, secTitle } from './stats/widgets';
@@ -248,6 +248,20 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     () => void actions.updateSettings({ danmuCollect: !store.state.settings.danmuCollect }),
   );
   const danmuLine = el('div', 'bli-set-hint');
+
+  // ---- 场景插件 ----
+  const sceneRows = SCENES.map((sc) => {
+    const r = switchRow(`${sc.name}：本直播间启用`, sc.desc, () => {
+      const key = String(store.state.anchorId);
+      if (!store.state.anchorId) return;
+      const scenes = { ...store.state.settings.scenes };
+      if (scenes[key] === sc.id) delete scenes[key];
+      else scenes[key] = sc.id;
+      void actions.updateSettings({ scenes });
+    });
+    return { id: sc.id, ...r };
+  });
+  const sceneHint = el('div', 'bli-set-hint');
   body.append(
     secTitle('通用设置'),
     modeRow,
@@ -277,6 +291,11 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     trackMsg,
     danmuRow.row,
     danmuLine,
+    divider(),
+    secTitle('场景插件'),
+    el('div', 'bli-set-hint', '按直播间打开，给押注面板加对应场景的内容、给逻辑库加特征。'),
+    ...sceneRows.map((r) => r.row),
+    sceneHint,
   );
 
   async function addRoom(input: string): Promise<void> {
@@ -346,6 +365,9 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
       confirm.sw.classList.toggle('on', s.skipConfirm);
       historyRow.sw.classList.toggle('on', s.showHistory);
       danmuRow.sw.classList.toggle('on', s.danmuCollect);
+      for (const r of sceneRows) r.sw.classList.toggle('on', s.scenes[String(state.anchorId)] === r.id);
+      const others = Object.keys(s.scenes).filter((k) => k !== String(state.anchorId)).length;
+      sceneHint.textContent = others ? `另有 ${others} 个直播间开着场景插件` : '';
       mcp.sw.classList.toggle('on', s.mcpEnabled);
       bet.sw.classList.toggle('on', s.allowBet);
       const n = state.mcpState.ports.length;

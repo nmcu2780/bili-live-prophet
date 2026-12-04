@@ -1,0 +1,183 @@
+// 场景插件「PvZ 杂交版」：主播玩创意工坊关卡，用户手动填关卡号，
+// 从官网 www.pvzhe.com 的关卡页取关卡数据（完成 / 失败 / 放弃、标签），每轮题目记下当时的关卡、第几次尝试和关卡数据。
+
+/** 官网关卡数据 */
+export interface PvzLevel {
+  id: number;
+  name: string;
+  author: string;
+  tags: string[];
+  /** 地图（背景），如 FrontlawnNight */
+  map: string;
+  /** 胜利条件，如 Wave */
+  finishMethod: string;
+  plays: number;
+  likes: number;
+  dislikes: number;
+  completions: number;
+  failures: number;
+  abandons: number;
+  /** 取到数据的时间（秒） */
+  fetchedAt: number;
+}
+
+/** 某个主播当前在打的关卡（用户填的） */
+export interface PvzCurrent {
+  level: number;
+  /** 这一段（同一关卡、从第 1 次尝试算起）开始的时间（秒）；换关或「重置次数」时更新 */
+  since: number;
+  /** collect：填关卡号时取一次数据；run：每轮结算后重新取一次（跑实盘 / 模拟盘时用） */
+  mode: 'collect' | 'run';
+}
+
+/** 一道题当时的关卡信息 */
+export interface PvzTag {
+  prophetId: string;
+  anchorUid: number;
+  level: number;
+  /** 属于哪一段（PvzCurrent.since） */
+  session: number;
+  /** 这一段里第几次尝试（同一轮的两道题相同） */
+  attempt: number;
+  /** 题目开出的时间（秒） */
+  t: number;
+  /** 当时的关卡数据；没取到时为 null */
+  info: Omit<PvzLevel, 'fetchedAt'> | null;
+}
+
+/** 同一轮（同时开的两道题）之间最多隔多久（秒） */
+export const PVZ_ROUND_SEC = 90;
+
+/** 关卡页 */
+export const pvzLevelUrl = (id: number) => `https://www.pvzhe.com/levels/${id}`;
+
+/** 通关率 / 失败率 / 放弃率（%）：分母是完成 + 失败 + 放弃；还没人打过时为 null */
+export function pvzRates(l: Pick<PvzLevel, 'completions' | 'failures' | 'abandons'>): {
+  clear: number;
+  fail: number;
+  abandon: number;
+} | null {
+  const n = l.completions + l.failures + l.abandons;
+  if (!n) return null;
+  return { clear: (l.completions / n) * 100, fail: (l.failures / n) * 100, abandon: (l.abandons / n) * 100 };
+}
+
+// ---------- 解析关卡页 ----------
+// 页面是 Nuxt 渲染的，数据在 <script id="__NUXT_DATA__"> 里，格式是 devalue：一个大数组，对象和数组里的值是指向数组下标的数字。
+
+const SPECIAL: Record<number, unknown> = { [-1]: undefined, [-2]: null, [-3]: Number.NaN, [-4]: Infinity, [-5]: -Infinity, [-6]: -0 };
+/** devalue 里包一层的类型标记：取里面那个值 */
+const WRAPPERS: Record<string, true> = {
+  Reactive: true,
+  ShallowReactive: true,
+  Ref: true,
+  ShallowRef: true,
+  EmptyRef: true,
+  EmptyShallowRef: true,
+  NuxtError: true,
+};
+
+function hydrate(table: readonly unknown[], index: number, depth = 0): unknown {
+  if (index < 0) return SPECIAL[index];
+  const v = table[index];
+  if (depth > 20 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) {
+    if (typeof v[0] === 'string' && WRAPPERS[v[0]]) return typeof v[1] === 'number' ? hydrate(table, v[1], depth + 1) : undefined;
+    if (typeof v[0] === 'string') return undefined;
+    return v.map((i) => (typeof i === 'number' ? hydrate(table, i, depth + 1) : i));
+  }
+  return Object.fromEntries(
+    Object.entries(v as Record<string, unknown>).map(([k, i]) => [k, typeof i === 'number' ? hydrate(table, i, depth + 1) : i]),
+  );
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** 从关卡页 HTML 里取出这个关卡的数据；找不到时返回 null */
+export function parsePvzLevelPage(html: string, id: number, nowSec: number): PvzLevel | null {
+  const m = /<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  if (!m) return null;
+  let table: unknown;
+  try {
+    table = JSON.parse(m[1]!);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(table)) return null;
+  for (const [index, v] of table.entries()) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const keys = v as Record<string, unknown>;
+    if (typeof keys.id !== 'number' || typeof keys.stats !== 'number' || typeof keys.name !== 'number') continue;
+    if (table[keys.id] !== id) continue;
+    const o = hydrate(table, index) as Record<string, unknown>;
+    const stats = (o.stats ?? {}) as Record<string, unknown>;
+    const author = (o.author ?? {}) as Record<string, unknown>;
+    return {
+      id,
+      name: str(o.name),
+      author: str(author.username),
+      tags: Array.isArray(o.tags) ? o.tags.filter((t): t is string => typeof t === 'string') : [],
+      map: str(o.map),
+      finishMethod: str(o.finishMethod),
+      plays: num(stats.plays),
+      likes: num(stats.likes),
+      dislikes: num(stats.dislikes),
+      completions: num(stats.completions),
+      failures: num(stats.failures),
+      abandons: num(stats.abandons),
+      fetchedAt: nowSec,
+    };
+  }
+  return null;
+}
+
+// ---------- 尝试次数 ----------
+
+/**
+ * 新开的一道题是这一段的第几次尝试：和这一段最近一道题相隔不超过 PVZ_ROUND_SEC 算同一轮（同一次），否则加 1。
+ * tags 是这一段已记下的题。
+ */
+export function nextAttempt(tags: readonly Pick<PvzTag, 't' | 'attempt'>[], t: number): number {
+  let last: Pick<PvzTag, 't' | 'attempt'> | null = null;
+  for (const x of tags) if (x.t <= t && (!last || x.t > last.t)) last = x;
+  if (!last) return 1;
+  return t - last.t <= PVZ_ROUND_SEC ? last.attempt : last.attempt + 1;
+}
+
+/**
+ * 主播打过的每一段的结局：一段结束（后面开了新的一段）时，最后一轮开「能」算过关，开「不能」算放弃 / 换关。
+ * results：题目 id → 结果（1 = 能，2 = 不能），没结果的题不算。还没结束的段（最后一段）结局为 null。
+ */
+export function pvzSessions(
+  tags: readonly PvzTag[],
+  results: ReadonlyMap<string, 1 | 2>,
+): { anchorUid: number; level: number; session: number; attempts: number; outcome: 'clear' | 'quit' | null; end: number }[] {
+  const by = new Map<string, PvzTag[]>();
+  for (const t of tags) {
+    const k = `${t.anchorUid}:${t.session}`;
+    const list = by.get(k);
+    if (list) list.push(t);
+    else by.set(k, [t]);
+  }
+  const out = [...by.values()].map((list) => {
+    list.sort((a, b) => a.t - b.t);
+    const last = list.at(-1)!;
+    // 最后一轮的题里有结果的那道
+    const lastRound = list.filter((x) => x.attempt === last.attempt);
+    const r = lastRound.map((x) => results.get(x.prophetId)).find((x) => x !== undefined);
+    return {
+      anchorUid: last.anchorUid,
+      level: last.level,
+      session: last.session,
+      attempts: last.attempt,
+      outcome: r === 1 ? ('clear' as const) : r === 2 ? ('quit' as const) : null,
+      end: last.t,
+    };
+  });
+  out.sort((a, b) => a.session - b.session);
+  // 每个主播最后一段还在打：没有结局
+  const latest = new Map<number, number>();
+  for (const s of out) latest.set(s.anchorUid, Math.max(latest.get(s.anchorUid) ?? 0, s.session));
+  return out.map((s) => (latest.get(s.anchorUid) === s.session ? { ...s, outcome: null } : s));
+}

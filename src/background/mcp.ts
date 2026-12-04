@@ -13,6 +13,9 @@ import {
   loadBalances,
   loadHistory,
   loadPaper,
+  loadPvzCurrent,
+  loadPvzLevel,
+  loadPvzTags,
   loadRoomProphets,
   loadSettings,
   loadTrackState,
@@ -24,6 +27,7 @@ import {
 import { balanceSeries, localTzOffset, toCandles, type Timeframe } from '../domain/balance';
 import { mergeHistory } from '../domain/history';
 import { danmuStats, queryDanmu } from './danmu';
+import { pvzRates, type PvzTag } from '../domain/pvz';
 import {
   activeFactorIds,
   buildItems,
@@ -92,6 +96,45 @@ type Handler = (args: Record<string, unknown>) => Promise<unknown>;
 
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
+/** PvZ 插件记下的一道题的关卡信息（给 AI 看） */
+function pvzTagView(t: PvzTag) {
+  const rates = t.info ? pvzRates(t.info) : null;
+  return {
+    level_id: t.level,
+    attempt: t.attempt,
+    level_name: t.info?.name ?? null,
+    tags: t.info?.tags ?? [],
+    plays: t.info?.plays ?? null,
+    clear_rate: rates ? Number(rates.clear.toFixed(1)) : null,
+    fail_rate: rates ? Number(rates.fail.toFixed(1)) : null,
+    abandon_rate: rates ? Number(rates.abandon.toFixed(1)) : null,
+  };
+}
+
+/** 直播间开了 PvZ 插件时：当前关卡和这一关已经第几次尝试 */
+async function pvzContext(anchorUid: number) {
+  if ((await loadSettings()).scenes[String(anchorUid)] !== 'pvz') return {};
+  const cur = await loadPvzCurrent(anchorUid);
+  if (!cur) return { pvz: { current_level: null, note: '开了 PvZ 插件，但用户还没填当前关卡' } };
+  const [level, tags] = await Promise.all([loadPvzLevel(cur.level), loadPvzTags(anchorUid)]);
+  const attempt = Math.max(0, ...tags.filter((t) => t.session === cur.since && t.level === cur.level).map((t) => t.attempt));
+  const rates = level ? pvzRates(level) : null;
+  return {
+    pvz: {
+      current_level: cur.level,
+      level_name: level?.name ?? null,
+      tags: level?.tags ?? [],
+      plays: level?.plays ?? null,
+      clear_rate: rates ? Number(rates.clear.toFixed(1)) : null,
+      fail_rate: rates ? Number(rates.fail.toFixed(1)) : null,
+      abandon_rate: rates ? Number(rates.abandon.toFixed(1)) : null,
+      attempts_so_far: attempt,
+      level_started_at: iso(cur.since),
+      note: '关卡数据来自 www.pvzhe.com（全体玩家），率 = 完成 / 失败 / 放弃 ÷ 三者之和；attempts_so_far 是主播这一关已开过几轮题',
+    },
+  };
+}
+
 const handlers: Record<ToolName, Handler> = {
   async get_status() {
     const [settings, track, me] = await Promise.all([loadSettings(), loadTrackState(), fetchNavWbi()]);
@@ -122,6 +165,7 @@ const handlers: Record<ToolName, Handler> = {
       room_id: room.roomId,
       live: room.liveStatus === 1,
       balance,
+      ...(await pvzContext(room.anchorUid)),
       prophets: prophets.map((p) => prophetView(p, now)),
     };
   },
@@ -159,6 +203,7 @@ const handlers: Record<ToolName, Handler> = {
     const room = await fetchRoomInit(num(args.room_id, 0));
     const list = await loadRoomProphets(room.anchorUid);
     const tracked = (await loadSettings()).tracked.some((t) => t.roomId === room.roomId);
+    const pvz = new Map((await loadPvzTags(room.anchorUid)).map((t) => [t.prophetId, t]));
     return {
       room_id: room.roomId,
       tracked,
@@ -175,6 +220,7 @@ const handlers: Record<ToolName, Handler> = {
           ticket: p.ticket,
           final_counts: { A: c.a, B: c.b },
           my_choice: sideOf(p.myAnswer),
+          ...(pvz.get(p.id) ? { pvz: pvzTagView(pvz.get(p.id)!) } : {}),
           samples: p.samples.map(([t, a, b]) => ({ time: iso(t), A: a, B: b })),
         };
       }),
@@ -288,7 +334,8 @@ const handlers: Record<ToolName, Handler> = {
       ]);
       live = { anchor, prophets };
     }
-    const items = buildItems({ history, rooms, live });
+    const pvz = new Map((await loadPvzTags()).map((t) => [t.prophetId, t]));
+    const items = buildItems({ history, rooms, live, pvz });
     const anchor = typeof args.anchor_name === 'string' ? args.anchor_name : '';
     const report = runReport(items, logic, rangeFilter(anchor, num(args.days, 0), Math.floor(Date.now() / 1000)));
     const summary = (r: BacktestResult) => ({
@@ -302,7 +349,7 @@ const handlers: Record<ToolName, Handler> = {
       max_drawdown: r.maxDrawdown,
     });
     const now = Math.floor(Date.now() / 1000);
-    const signals = live ? liveSignals(live.prophets, live.anchor, items, logic, now) : null;
+    const signals = live ? liveSignals(live.prophets, live.anchor, items, logic, now, pvz) : null;
     return {
       factors_used: activeFactorIds(logic).map((id) => ({ id, name: factorName(logic, id) })),
       note: '回测每题押一张门票，按封盘时人数估算赔率（实际下注时赔率不同）；数据来自我的历史库、追踪直播间记录和给定直播间本场的题',

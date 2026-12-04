@@ -7,6 +7,7 @@ import { sortRoomProphets, type RoomProphet } from '../domain/room';
 import { normalizeSettings, type Settings } from '../domain/settings';
 import type { ChatTurn } from '../ai/chat';
 import type { PaperBet } from '../domain/paper';
+import type { PvzCurrent, PvzLevel, PvzTag } from '../domain/pvz';
 import type { HistoryRecord } from '../domain/types';
 
 const SETTINGS_KEY = 'settings';
@@ -180,6 +181,49 @@ export const savePaper = (list: readonly PaperBet[]) =>
 
 export const isPaperKey = (k: string) => k.startsWith(PAPER_PREFIX);
 
+// ---------- 场景插件 PvZ 杂交版 ----------
+
+const PVZ_PREFIX = 'pvz:';
+const pvzCurKey = (anchorUid: number) => `${PVZ_PREFIX}cur:${anchorUid}`;
+const pvzLevelKey = (id: number) => `${PVZ_PREFIX}level:${id}`;
+const pvzTagPrefix = (anchorUid?: number) => `${PVZ_PREFIX}tag:${anchorUid === undefined ? '' : `${anchorUid}:`}`;
+
+async function getOne<T>(key: string): Promise<T | null> {
+  const a = area();
+  if (!a) return null;
+  try {
+    return ((await a.get(key))[key] as T | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 主播当前在打的关卡（用户填的）；没填为 null */
+export const loadPvzCurrent = (anchorUid: number) => getOne<PvzCurrent>(pvzCurKey(anchorUid));
+export async function savePvzCurrent(anchorUid: number, cur: PvzCurrent | null): Promise<void> {
+  if (cur) return setItems({ [pvzCurKey(anchorUid)]: cur });
+  try {
+    await area()?.remove(pvzCurKey(anchorUid));
+  } catch {
+    // 扩展上下文失效
+  }
+}
+
+export const loadPvzLevel = (id: number) => getOne<PvzLevel>(pvzLevelKey(id));
+export const savePvzLevel = (l: PvzLevel) => setItems({ [pvzLevelKey(l.id)]: l });
+
+/** 每道题的关卡记录：不给主播时读全部 */
+export async function loadPvzTags(anchorUid?: number): Promise<PvzTag[]> {
+  const p = pvzTagPrefix(anchorUid);
+  return Object.entries(await getAll())
+    .filter(([k]) => k.startsWith(p))
+    .map(([, v]) => v as PvzTag);
+}
+export const savePvzTags = (tags: readonly PvzTag[]) =>
+  setItems(Object.fromEntries(tags.map((t) => [`${pvzTagPrefix(t.anchorUid)}${t.prophetId}`, t])));
+
+export const isPvzKey = (k: string) => k.startsWith(PVZ_PREFIX);
+
 // ---------- 追踪状态（后台写，界面读） ----------
 
 export async function loadTrackState(): Promise<TrackState> {
@@ -232,6 +276,8 @@ export interface StorageStats {
   history: number;
   roomProphets: number;
   balances: number;
+  /** PvZ 插件记下关卡的题数 */
+  pvzTags: number;
 }
 
 export async function storageStats(): Promise<StorageStats> {
@@ -248,6 +294,7 @@ export async function storageStats(): Promise<StorageStats> {
     history: keys.filter((k) => k.startsWith('history:')).length,
     roomProphets: keys.filter((k) => k.startsWith(ROOM_PREFIX)).length,
     balances: keys.filter((k) => k.startsWith(BALANCE_PREFIX)).length,
+    pvzTags: keys.filter((k) => k.startsWith(pvzTagPrefix())).length,
   };
 }
 
@@ -257,7 +304,9 @@ export async function exportData(): Promise<Record<string, unknown>> {
   const history: unknown[] = [];
   const rooms: unknown[] = [];
   const balances: unknown[] = [];
+  const pvz: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(all)) {
+    if (k.startsWith(PVZ_PREFIX)) pvz[k.slice(PVZ_PREFIX.length)] = v;
     const parts = k.split(':');
     if (k.startsWith('history:')) history.push({ uid: Number(parts[1]), ...(v as object) });
     else if (k.startsWith(ROOM_PREFIX)) rooms.push(v);
@@ -271,6 +320,7 @@ export async function exportData(): Promise<Record<string, unknown>> {
     history,
     roomProphets: rooms,
     balances,
+    pvz,
   };
 }
 
@@ -280,7 +330,11 @@ export async function clearData(): Promise<void> {
   if (!a) return;
   const keys = Object.keys(await getAll()).filter(
     (k) =>
-      k.startsWith('history:') || k.startsWith(ROOM_PREFIX) || k.startsWith(BALANCE_PREFIX) || k.startsWith(PAPER_PREFIX),
+      k.startsWith('history:') ||
+      k.startsWith(ROOM_PREFIX) ||
+      k.startsWith(BALANCE_PREFIX) ||
+      k.startsWith(PAPER_PREFIX) ||
+      k.startsWith(PVZ_PREFIX),
   );
   try {
     await a.remove(keys);

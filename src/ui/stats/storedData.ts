@@ -1,7 +1,8 @@
 // 数据页的数据浏览：扩展存在本机的各类数据——我的预言、直播间记录、余额快照、弹幕。
 // 每类都能按主播 / 直播间和时间筛选；列表一次显示一页，往下点「显示更多」。
 import type { State } from '../../app/store';
-import { loadRoomProphets } from '../../app/storage';
+import { loadPvzTags, loadRoomProphets } from '../../app/storage';
+import { pvzLevelUrl, pvzRates, pvzSessions } from '../../domain/pvz';
 import type { DanmuRecord, DanmuRequest, DanmuRoomStats } from '../../domain/danmu';
 import { fmtTime } from '../../domain/format';
 import { historyRows, roomRows, type ProphetRow } from '../../domain/rows';
@@ -304,3 +305,86 @@ export function createDanmuView(): DataView {
   };
 }
 
+
+// ---------- PvZ 关卡 ----------
+
+/** 场景插件 PvZ 记下的每一关：打了几次、结局（过关 / 放弃），以及当时的关卡数据 */
+export function createPvzView(): DataView {
+  const root = el('div', 'bli-bt-out');
+  const range = createTimeRange();
+  let render = () => {};
+  range.select.addEventListener('change', () => render());
+  return {
+    root,
+    show(s) {
+      root.replaceChildren(el('div', 'bli-set-hint', '加载中…'));
+      void Promise.all([loadPvzTags(), loadRoomProphets()]).then(([tags, records]) => {
+        const results = new Map<string, 1 | 2>();
+        for (const r of [...records, ...s.history]) {
+          if (r.status === ProphetStatus.Settled && (r.correctAnswer === 1 || r.correctAnswer === 2)) results.set(r.id, r.correctAnswer);
+        }
+        const names = new Map(records.map((r) => [r.anchorUid, r.anchorName]));
+        const infoOf = new Map(tags.map((t) => [`${t.anchorUid}:${t.session}`, t.info]));
+        const all = pvzSessions(tags, results).reverse();
+        const intro = el(
+          'div',
+          'bli-set-hint',
+          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关；还在打的那关没有结局。',
+        );
+        render = () => {
+          range.setTimes(all.map((x) => x.session));
+          const span = range.span();
+          const list = all.filter((x) => inSpan(span, x.session));
+          const ended = list.filter((x) => x.outcome);
+          const cleared = ended.filter((x) => x.outcome === 'clear');
+          const summary = el('div', 'bli-set-hint');
+          summary.append(
+            `${list.length} 关，已结束 ${ended.length} 关`,
+            ...(ended.length
+              ? [`，平均每关 ${(ended.reduce((n, x) => n + x.attempts, 0) / ended.length).toFixed(1)} 次`]
+              : []),
+          );
+          const controls = el('div', 'bli-bt-controls');
+          controls.append(range.select);
+          root.replaceChildren(
+            intro,
+            controls,
+            summary,
+            ...(ended.length ? [winBar(cleared.length, ended.length - cleared.length, '过关', '放弃')] : []),
+            list.length
+              ? paged(list, (slice) => {
+                  const t = el('table', 'bli-bt-table');
+                  const head = el('tr');
+                  for (const h of ['开始', '关卡', '通关率', '次数', '结局']) head.appendChild(el('th', '', h));
+                  t.appendChild(head);
+                  for (const x of slice) {
+                    const info = infoOf.get(`${x.anchorUid}:${x.session}`) ?? null;
+                    const rates = info ? pvzRates(info) : null;
+                    const link = el('a', 'bli-pvz-name', `#${x.level}${info?.name ? ` ${info.name}` : ''}`);
+                    link.href = pvzLevelUrl(x.level);
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    const level = el('td');
+                    level.append(link, el('div', 'bli-set-hint', [names.get(x.anchorUid), ...(info?.tags ?? [])].filter(Boolean).join(' · ')));
+                    const outcome = el('td', '', x.outcome === 'clear' ? '过关' : x.outcome === 'quit' ? '放弃' : '进行中');
+                    if (x.outcome) outcome.style.color = x.outcome === 'clear' ? '#2fcf8f' : '#ff5c61';
+                    const tr = el('tr');
+                    tr.append(
+                      el('td', '', fmtTime(x.session).slice(5, 16)),
+                      level,
+                      el('td', '', rates ? `${rates.clear.toFixed(1)}%` : '--'),
+                      el('td', '', String(x.attempts)),
+                      outcome,
+                    );
+                    t.appendChild(tr);
+                  }
+                  return t;
+                })
+              : el('div', 'bli-empty', tags.length ? '这个范围里没有关卡记录' : '还没有关卡记录：在设置 › 场景插件里给直播间打开 PvZ，再在押注面板里填关卡号'),
+          );
+        };
+        render();
+      });
+    },
+  };
+}

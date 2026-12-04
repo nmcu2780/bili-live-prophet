@@ -22,6 +22,7 @@ import { MCP_SCAN_ALARM, onMcpAlarm, syncMcp } from './mcp';
 // 「填 API」的模型对话：注册消息与端口监听
 import './ai';
 import { observeProphets, settleStale } from './paper';
+import { observeScene } from './scene';
 
 /** 直播期间拉取预言的间隔 */
 const RECORD_MS = 10_000;
@@ -80,6 +81,7 @@ async function recordOnce(c: Conn): Promise<void> {
     for (const p of changed) c.cache.set(p.id, p);
     await saveRoomProphets(changed);
     void observeProphets(c.room, prophets);
+    void observeScene(c.room, prophets);
     if (state[c.room.roomId]?.error) setState(c.room.roomId, { error: '' });
   } catch (e) {
     setState(c.room.roomId, { error: `记录失败：${errText(e)}` });

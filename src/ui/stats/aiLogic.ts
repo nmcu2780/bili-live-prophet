@@ -1,6 +1,7 @@
 // 展板 AI 页的「预测逻辑库」悬浮窗：内置因子开关与参数、AI 写的自定义因子、当前题的信号
 import type { Actions } from '../../app/actions';
-import { loadRoomProphets } from '../../app/storage';
+import { loadPvzTags, loadRoomProphets } from '../../app/storage';
+import type { PvzTag } from '../../domain/pvz';
 import type { State, Store } from '../../app/store';
 import {
   activeFactorIds,
@@ -27,13 +28,17 @@ import { icon } from '../icons';
 const UP = '#2fcf8f';
 const DOWN = '#ff5c61';
 
-/** 回测数据：我的历史 + 追踪直播间记录 + 当前直播间本场已结束的题 */
-export async function loadItems(state: State): Promise<BtItem[]> {
-  return buildItems({
+/** 回测数据：我的历史 + 追踪直播间记录 + 当前直播间本场已结束的题；带上 PvZ 插件记下的关卡（进行中的题出信号也要用） */
+export async function loadItems(state: State): Promise<{ items: BtItem[]; pvz: Map<string, PvzTag> }> {
+  const [rooms, tags] = await Promise.all([loadRoomProphets(), loadPvzTags()]);
+  const pvz = new Map(tags.map((t) => [t.prophetId, t]));
+  const items = buildItems({
     history: state.history,
-    rooms: await loadRoomProphets(),
+    rooms,
     live: state.anchorName ? { anchor: state.anchorName, prophets: state.prophets } : undefined,
+    pvz,
   });
+  return { items, pvz };
 }
 
 const sideName = (s: Side) => (s === 1 ? 'A（能）' : 'B（不能）');
@@ -208,7 +213,7 @@ export function logicPanel(store: Store, actions: Actions): HTMLElement {
 
   function renderSignals(state: State, items: BtItem[]): void {
     const now = Math.floor(Date.now() / 1000);
-    const rows = liveSignals(state.prophets, state.anchorName, items, state.settings.logic, now);
+    const rows = liveSignals(state.prophets, state.anchorName, items, state.settings.logic, now, pvzTags);
     signals.replaceChildren(el('div', 'bli-set-sub', '当前题目的信号'));
     if (!rows.length) {
       signals.appendChild(el('div', 'bli-set-hint', '这个直播间现在没有进行中的题。'));
@@ -234,6 +239,7 @@ export function logicPanel(store: Store, actions: Actions): HTMLElement {
 
   const expanded = new Set<string>();
   let items: BtItem[] = [];
+  let pvzTags = new Map<string, PvzTag>();
 
   function render(): void {
     const state = store.state;
@@ -267,7 +273,8 @@ export function logicPanel(store: Store, actions: Actions): HTMLElement {
   render();
   // 回测数据读完再画一次（带上各因子的回测和当前题信号）
   void loadItems(store.state).then((loaded) => {
-    items = loaded;
+    items = loaded.items;
+    pvzTags = loaded.pvz;
     render();
   });
   return box;

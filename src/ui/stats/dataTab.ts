@@ -1,11 +1,11 @@
-// 展板「数据」页：顶部切换子模块——量化回测，以及扩展存在本机的各类数据（我的预言、直播间记录、余额快照、AI 模拟单、弹幕）。
+// 展板「数据」页：顶部切换子模块——量化回测，以及扩展存在本机的各类数据（我的预言、直播间记录、余额快照、AI 模拟单、弹幕、PvZ 关卡）。
 // 子模块都是常驻实例：切走再切回来保留筛选；每次进入重新读数据。
 import type { Actions } from '../../app/actions';
 import type { State, Store } from '../../app/store';
 import { fmtBytes } from '../../domain/format';
 import { el } from '../dom';
 import { createPaperView } from './paperView';
-import { createBalanceView, createDanmuView, createRowsView } from './storedData';
+import { createBalanceView, createDanmuView, createPvzView, createRowsView } from './storedData';
 import { createStrategyView } from './strategyView';
 
 export interface DataTab {
@@ -23,6 +23,7 @@ export function createDataTab(store: Store, actions: Actions): DataTab {
     { key: 'balance', label: '余额', view: createBalanceView() },
     { key: 'paper', label: '模拟单', view: { root: paper.root, show: (s: State) => paper.update(s) } },
     { key: 'danmu', label: '弹幕', view: createDanmuView() },
+    { key: 'pvz', label: '关卡', view: createPvzView() },
   ];
   const root = el('div', 'bli-bt-tab');
   const seg = el('div', 'bli-seg bli-data-seg');
@@ -49,7 +50,7 @@ export function createDataTab(store: Store, actions: Actions): DataTab {
     root,
     show(state) {
       void actions.storageStats().then((st) => {
-        usage.textContent = `本机共存 ${fmtBytes(st.bytes)}（不含弹幕）：我的预言 ${st.history} 条 · 直播间题目 ${st.roomProphets} 题 · 余额快照 ${st.balances} 条 · 模拟单 ${state.paper.length} 笔`;
+        usage.textContent = `本机共存 ${fmtBytes(st.bytes)}（不含弹幕）：我的预言 ${st.history} 条 · 直播间题目 ${st.roomProphets} 题 · 余额快照 ${st.balances} 条 · 模拟单 ${state.paper.length} 笔 · 记了关卡的题 ${st.pvzTags} 道`;
       });
       open(state);
     },

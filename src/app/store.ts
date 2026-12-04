@@ -4,6 +4,7 @@ import type { PaperBet } from '../domain/paper';
 import type { RoomProphet } from '../domain/room';
 import { DEFAULT_SETTINGS, type Settings } from '../domain/settings';
 import type { HistoryRecord, Prophet } from '../domain/types';
+import type { PvzView } from './pvz';
 import type { McpState, TrackState } from './storage';
 
 export type StatsTab = 'total' | 'room' | 'ai' | 'data';
@@ -44,6 +45,8 @@ export interface State {
   roomData: RoomProphet[];
   /** AI 模拟盘（含 AI 的实盘单），按下单时间倒序 */
   paper: PaperBet[];
+  /** 场景插件 PvZ：当前直播间打开了才有 */
+  pvz: PvzView | null;
 }
 
 export const initialState: State = {
@@ -69,6 +72,7 @@ export const initialState: State = {
   roomDataAnchor: 0,
   roomData: [],
   paper: [],
+  pvz: null,
 };
 
 export type Listener = (state: State, prev: State) => void;

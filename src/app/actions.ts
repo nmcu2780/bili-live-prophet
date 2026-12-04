@@ -37,6 +37,7 @@ import {
   storageStats,
   type StorageStats,
 } from './storage';
+import { createPvzActions, type PvzActions } from './pvz';
 import type { Store } from './store';
 
 export interface Actions {
@@ -60,6 +61,8 @@ export interface Actions {
   exportData(): Promise<Record<string, unknown>>;
   /** 清空历史库与直播间记录（保留设置） */
   clearData(): Promise<void>;
+  /** 场景插件 PvZ */
+  pvz: PvzActions;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -259,6 +262,7 @@ export function createActions(roomId: string, store: Store): Actions {
   }
 
   return {
+    pvz: createPvzActions(store),
     init,
     refreshAll,
     poll,

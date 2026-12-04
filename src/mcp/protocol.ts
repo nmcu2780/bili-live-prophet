@@ -104,7 +104,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'get_live_prophets',
     description:
-      '某直播间正在进行和本场已结束的预言（竞猜）：题目、A / B 选项、门票、两边人数、赔率、猜对预计收益、剩余秒数、我的选择、结果。只在主播开播时有数据。',
+      '某直播间正在进行和本场已结束的预言（竞猜）：题目、A / B 选项、门票、两边人数、赔率、猜对预计收益、剩余秒数、我的选择、结果。只在主播开播时有数据。直播间开了 PvZ 场景插件时还返回 pvz：用户填的当前工坊关卡、官网通关 / 失败 / 放弃率、标签、这一关已经第几次尝试。',
     inputSchema: { type: 'object', properties: { room_id: roomId }, required: ['room_id'] },
     annotations: readOnly,
   },
@@ -123,7 +123,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'get_room_records',
     description:
-      '扩展后台追踪记录的某直播间全部预言（含我没参与的题），每题带人数随时间变化的采样。直播间需要在扩展设置里加入追踪。',
+      '扩展后台追踪记录的某直播间全部预言（含我没参与的题），每题带人数随时间变化的采样；开了 PvZ 插件时带 pvz（当时的关卡、第几次尝试、关卡数据）。直播间需要在扩展设置里加入追踪。',
     inputSchema: {
       type: 'object',
       properties: { room_id: roomId, limit: { type: 'integer', minimum: 1, maximum: 1000, default: 50 } },
