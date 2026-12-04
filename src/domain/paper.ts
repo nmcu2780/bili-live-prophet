@@ -69,6 +69,18 @@ export function settlePaper(open: readonly PaperBet[], prophets: readonly Prophe
   return changed;
 }
 
+/** 已结算猜对的单按最终人数重算收益（以前按四舍五入记的，B 站是向下取整）；返回改了的 */
+export function fixGains(bets: readonly PaperBet[]): PaperBet[] {
+  const out: PaperBet[] = [];
+  for (const b of bets) {
+    if (b.status !== 'won' || !b.side || !b.finalCounts || !b.result) continue;
+    const c = b.finalCounts;
+    const gain = betGain({ id: b.id, t: b.at, anchor: b.anchorName, question: b.question, ticket: b.ticket, ...c, result: b.result }, b.side);
+    if (gain !== b.gain) out.push({ ...b, gain });
+  }
+  return out;
+}
+
 export interface PaperSummary {
   bets: number;
   wins: number;

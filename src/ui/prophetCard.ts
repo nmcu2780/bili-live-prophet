@@ -1,7 +1,7 @@
 // 预言卡片（仿 App）：题目、门票 / 倒计时 / 结算收益、能 VS 不能、人数条
 import { fmtClock, fmtSigned } from '../domain/format';
 import { fmtStake, type CoinMode } from '../domain/settings';
-import { odds } from '../domain/stats';
+import { winGain } from '../domain/stats';
 import { ProphetStatus, STATUS_LABELS, type Prophet, type Side } from '../domain/types';
 import { el } from './dom';
 
@@ -14,8 +14,7 @@ export function coinIcon(): HTMLElement {
 
 /** 押 side 猜对时的预计收益（按当前人数估算） */
 export function expectedGain(p: Pick<Prophet, 'ticket' | 'countA' | 'countB'>, side: Side): number {
-  const { multA, multB } = odds(p.countA, p.countB);
-  return Math.round(p.ticket * (side === 1 ? multA : multB));
+  return winGain(p.ticket, p.countA, p.countB, side);
 }
 
 /** 截止栏：进行中显示倒计时（data-deadline 供每秒刷新），否则显示状态 */

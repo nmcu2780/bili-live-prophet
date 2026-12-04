@@ -63,6 +63,16 @@ export function odds(countA: number, countB: number): { multA: number; multB: nu
   return { multA: countB / (countA + 1), multB: countA / (countB + 1) };
 }
 
+/**
+ * 押 side 猜对额外得的硬币：门票 × 对面人数 ÷（己方人数 + 1），B 站向下取整
+ * （对过实际收益：门票 10、99 : 265 押不能得 3，不是四舍五入的 4）。
+ */
+export function winGain(ticket: number, countA: number, countB: number, side: 1 | 2): number {
+  const [own, other] = side === 1 ? [countA, countB] : [countB, countA];
+  // 加一点余量，免得 2.9999999 这样的浮点误差少算 1
+  return Math.floor((ticket * other) / (own + 1) + 1e-9);
+}
+
 export interface PlayerTitle {
   title: string;
   comment: string;

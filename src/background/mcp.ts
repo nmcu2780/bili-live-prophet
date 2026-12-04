@@ -49,7 +49,7 @@ import {
 import { summarizePaper, type PaperBet, type PaperSummary } from '../domain/paper';
 import { finalCounts, roomProphetTime } from '../domain/room';
 import type { Settings } from '../domain/settings';
-import { odds, settled, sumGain } from '../domain/stats';
+import { odds, settled, sumGain, winGain } from '../domain/stats';
 import { ProphetStatus, STATUS_LABELS, type Answer, type Prophet, type Side } from '../domain/types';
 import { BRIDGE_PORTS, TOOL_NAMES, type ExtMessage, type ToolCall, type ToolName } from '../mcp/protocol';
 
@@ -84,7 +84,7 @@ function prophetView(p: Prophet, nowSec: number) {
     ticket: p.ticket,
     counts: { A: p.countA, B: p.countB },
     odds: { A: Number(multA.toFixed(3)), B: Number(multB.toFixed(3)) },
-    expected_gain_if_win: { A: Math.round(p.ticket * multA), B: Math.round(p.ticket * multB) },
+    expected_gain_if_win: { A: winGain(p.ticket, p.countA, p.countB, 1), B: winGain(p.ticket, p.countA, p.countB, 2) },
     seconds_left: p.status === ProphetStatus.Ongoing ? Math.max(0, p.countDown - nowSec) : 0,
     deadline: iso(p.countDown),
     my_choice: sideOf(p.myAnswer),

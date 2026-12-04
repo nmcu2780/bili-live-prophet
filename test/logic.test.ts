@@ -15,6 +15,7 @@ import {
   type FactorId,
   type LogicConfig,
 } from '../src/domain/logic';
+import { winGain } from '../src/domain/stats';
 import { settlePaper, summarizePaper, type PaperBet } from '../src/domain/paper';
 import type { HistoryRecord, Prophet } from '../src/domain/types';
 
@@ -102,8 +103,8 @@ describe('回测', () => {
     const items = [item(20, 80, 2), item(20, 80, 2), item(25, 75, 1)];
     const r = backtest(items, () => 1);
     // 押 A 赔率 = 80 / 21、75 / 26
-    expect(r.trades.map((t) => t.gain)).toEqual([-10, -10, Math.round((10 * 75) / 26)]);
-    expect(r).toMatchObject({ bets: 3, wins: 1, staked: 30, maxDrawdown: 20, pnl: -20 + Math.round((10 * 75) / 26) });
+    expect(r.trades.map((t) => t.gain)).toEqual([-10, -10, Math.floor((10 * 75) / 26)]);
+    expect(r).toMatchObject({ bets: 3, wins: 1, staked: 30, maxDrawdown: 20, pnl: -20 + Math.floor((10 * 75) / 26) });
   });
 
   it('范围外的题不下注，但仍算作后面题目的历史', () => {
@@ -254,9 +255,16 @@ describe('AI 模拟盘', () => {
     ...over,
   });
 
+  it('猜对的收益和 B 站一样向下取整（对过实际到账）', () => {
+    // 2026-12-04 实际到账：门票 10、99 : 265 押不能 +3；门票 50、11 : 277 押不能 +1；门票 50、65 : 211 押不能 +15
+    expect(winGain(10, 99, 265, 2)).toBe(3);
+    expect(winGain(50, 11, 277, 2)).toBe(1);
+    expect(winGain(50, 65, 211, 2)).toBe(15);
+  });
+
   it('结算按最终人数算赔率；取消的不计盈亏；太久没结果的作废', () => {
     const won = settlePaper([bet()], [prophet({ status: 3, correctAnswer: 1 })], 200);
-    expect(won[0]).toMatchObject({ status: 'won', gain: Math.round((10 * 60) / 21), finalCounts: { a: 20, b: 60 } });
+    expect(won[0]).toMatchObject({ status: 'won', gain: Math.floor((10 * 60) / 21), finalCounts: { a: 20, b: 60 } });
     expect(settlePaper([bet()], [prophet({ status: 4 })], 200)[0]).toMatchObject({ status: 'cancelled', gain: 0 });
     expect(settlePaper([bet()], [], 200)).toEqual([]);
     expect(settlePaper([bet()], [], 100 + 13 * 3600)[0]!.status).toBe('expired');

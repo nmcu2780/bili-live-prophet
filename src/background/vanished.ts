@@ -35,6 +35,8 @@ export async function withVanished(uid: number, prophets: readonly Prophet[], pe
   for (const m of missing) {
     const h = byId.get(m.id);
     if (!h) continue;
+    // 历史里没开奖前人数是 0 : 0：没有参考价值，用列表里最后见到的
+    const counts = h.counts && h.counts.a + h.counts.b > 0 ? h.counts : null;
     extra.push({
       id: h.id,
       status: h.status,
@@ -43,8 +45,8 @@ export async function withVanished(uid: number, prophets: readonly Prophet[], pe
       answerA: h.answerA,
       answerB: h.answerB,
       ticket: h.ticket || m.ticket,
-      countA: h.counts?.a ?? m.countA,
-      countB: h.counts?.b ?? m.countB,
+      countA: counts?.a ?? m.countA,
+      countB: counts?.b ?? m.countB,
       countDown: 0,
       correctAnswer: h.correctAnswer,
       publishTime: h.publishTime,

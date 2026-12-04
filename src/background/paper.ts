@@ -4,7 +4,7 @@
 import { fetchNavWbi, fetchProphets } from '../api/endpoints';
 import { runChat, type RunTool } from '../ai/chat';
 import { loadPaper, loadSettings, savePaper } from '../app/storage';
-import { settlePaper, type PaperBet } from '../domain/paper';
+import { fixGains, settlePaper, type PaperBet } from '../domain/paper';
 import { ProphetStatus, type Prophet } from '../domain/types';
 import { runTool } from './mcp';
 import { expandProphets } from './vanished';
@@ -23,7 +23,7 @@ export async function observeProphets(room: RoomRef, prophets: readonly Prophet[
   const nowSec = Math.floor(Date.now() / 1000);
   const all = await loadPaper();
   const open = all.filter((b) => b.status === 'open' && b.anchorUid === room.anchorUid);
-  const changed = settlePaper(open, prophets, nowSec);
+  const changed = [...settlePaper(open, prophets, nowSec), ...fixGains(all)];
   if (changed.length) await savePaper(changed);
 
   const s = await loadSettings();

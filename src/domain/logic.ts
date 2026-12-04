@@ -7,7 +7,7 @@
 import type { HistoryRecord, Prophet, Side } from './types';
 import { ProphetStatus } from './types';
 import { finalCounts, roomProphetTime, type RoomProphet } from './room';
-import { odds } from './stats';
+import { odds, winGain } from './stats';
 import { pvzRates, type PvzTag } from './pvz';
 
 // ---------- 因子定义 ----------
@@ -624,8 +624,7 @@ export function decide(item: BtItem, prior: readonly BtItem[], logic: LogicConfi
 /** 押 side 一张门票的盈亏：猜对按人数比得额外硬币，猜错亏门票 */
 export function betGain(item: BtItem, side: Side): number {
   if (item.result !== side) return -item.ticket;
-  const { multA, multB } = odds(item.a, item.b);
-  return Math.round(item.ticket * (side === 1 ? multA : multB));
+  return winGain(item.ticket, item.a, item.b, side);
 }
 
 // ---------- 数据 ----------
