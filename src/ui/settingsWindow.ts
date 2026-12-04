@@ -4,6 +4,8 @@ import type { AiRequest, AiTestResult } from '../ai/messages';
 import type { Actions } from '../app/actions';
 import type { RoomTrackState } from '../app/storage';
 import type { State, Store } from '../app/store';
+import { DANMU_KEEP_DAYS, type DanmuRequest, type DanmuRoomStats } from '../domain/danmu';
+import { fmtTime } from '../domain/format';
 import { AI_PROVIDERS, COIN_MODES, type AiProvider, type TrackedRoom } from '../domain/settings';
 import { showDialog } from './dialog';
 import { el } from './dom';
@@ -344,6 +346,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
       aiTab.sw.classList.toggle('on', s.aiTab);
       confirm.sw.classList.toggle('on', s.skipConfirm);
       historyRow.sw.classList.toggle('on', s.showHistory);
+      danmuRow.sw.classList.toggle('on', s.danmuCollect);
       mcp.sw.classList.toggle('on', s.mcpEnabled);
       bet.sw.classList.toggle('on', s.allowBet);
       const n = state.mcpState.ports.length;

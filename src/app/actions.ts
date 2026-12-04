@@ -13,6 +13,7 @@ import { csrfToken, fetchUid } from '../api/session';
 import { mergeBalances, pendingStake, type BalancePoint } from '../domain/balance';
 import { mergeHistory } from '../domain/history';
 import type { Settings } from '../domain/settings';
+import type { DanmuRequest } from '../domain/danmu';
 import { ProphetStatus, type HistoryRecord, type Side } from '../domain/types';
 import {
   clearData,
@@ -271,6 +272,8 @@ export function createActions(roomId: string, store: Store): Actions {
     exportData,
     clearData: async () => {
       await clearData();
+      // 弹幕在后台的 IndexedDB 里，让后台清
+      await chrome.runtime.sendMessage({ type: 'danmu-clear' } satisfies DanmuRequest).catch(() => {});
       // 记录器记着清空前的最后余额，清空后要重新从存储读
       recorder = null;
       store.set({ history: [], roomData: [], balances: [] });
