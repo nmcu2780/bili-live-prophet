@@ -23,6 +23,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_live_prophets: '查询当前预言',
   get_history: '查询我的历史',
   get_room_records: '查询直播间记录',
+  get_danmaku: '查询弹幕',
   get_balance: '查询余额走势',
   list_factors: '查看逻辑库',
   run_strategy: '回测因子组合',

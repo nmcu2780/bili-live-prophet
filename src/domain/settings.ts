@@ -63,6 +63,8 @@ export interface Settings {
   /** 预测逻辑库：因子开关与参数（模拟预测和 AI 共用） */
   logic: LogicConfig;
   tracked: TrackedRoom[];
+  /** 追踪的直播间开播时采集弹幕（研究用，存在本机） */
+  danmuCollect: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -78,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: { provider: 'openai', baseUrl: '', apiKey: '', model: '' },
   logic: defaultLogic(),
   tracked: [],
+  danmuCollect: false,
 };
 
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
@@ -112,6 +115,7 @@ export function normalizeSettings(raw: unknown): Settings {
     },
     logic: normalizeLogic(r.logic),
     tracked,
+    danmuCollect: bool(r.danmuCollect, DEFAULT_SETTINGS.danmuCollect),
   };
 }
 

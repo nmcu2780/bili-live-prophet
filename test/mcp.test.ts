@@ -43,6 +43,7 @@ describe('MCP 桥接', () => {
       [
         'delete_factor',
         'get_balance',
+        'get_danmaku',
         'get_history',
         'get_live_prophets',
         'get_paper_bets',

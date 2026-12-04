@@ -16,6 +16,7 @@ import {
 import { pendingStake } from '../domain/balance';
 import { mergeRoomProphets, type RoomProphet } from '../domain/room';
 import type { TrackedRoom } from '../domain/settings';
+import { collectDanmu, pruneDanmu } from './danmu';
 import { decodeFrame, encodePacket, Op } from './danmaku';
 import { MCP_SCAN_ALARM, onMcpAlarm, syncMcp } from './mcp';
 // 「填 API」的模型对话：注册消息与端口监听
@@ -38,6 +39,8 @@ interface Conn {
   reconnect: number;
   retry: number;
   closed: boolean;
+  /** 正在建立连接（取令牌、开 WebSocket）；防止几次 sync 同时连出多条连接，弹幕重复 */
+  connecting: boolean;
   /** 本直播间已记录的预言，开始记录时从存储读入一次 */
   cache: Map<string, RoomProphet> | null;
 }
@@ -47,6 +50,8 @@ let nav: { uid: number; wbiKey: string; at: number } | null = null;
 /** 余额快照记录器（直播中顺带记录余额，作为 K 线的校准点） */
 let balanceRecorder: { uid: number; record: (v: number) => Promise<unknown> } | null = null;
 let state: TrackState = {};
+/** 设置里打开了弹幕采集 */
+let collect = false;
 
 async function getNav(force = false) {
   if (force || !nav || Date.now() - nav.at > NAV_TTL_MS) nav = { ...(await fetchNavWbi()), at: Date.now() };
@@ -105,7 +110,8 @@ function scheduleReconnect(c: Conn): void {
 }
 
 async function connect(c: Conn): Promise<void> {
-  if (c.closed) return;
+  if (c.closed || c.connecting) return;
+  c.connecting = true;
   const roomId = c.room.roomId;
   try {
     // 连续失败时刷新 WBI 密钥（过期会导致令牌接口返回 -352）
@@ -122,7 +128,9 @@ async function connect(c: Conn): Promise<void> {
     ws.onopen = () => {
       ws.send(encodePacket(Op.Auth, { uid: n.uid, roomid: roomId, protover: 2, platform: 'web', type: 2, key: token }));
     };
-    ws.onmessage = (ev) => void onFrame(c, ev.data as ArrayBuffer);
+    ws.onmessage = (ev) => {
+      if (c.ws === ws) void onFrame(c, ev.data as ArrayBuffer);
+    };
     ws.onclose = () => {
       if (c.ws !== ws) return;
       c.ws = null;
@@ -134,6 +142,8 @@ async function connect(c: Conn): Promise<void> {
   } catch (e) {
     setState(roomId, { connected: false, error: errText(e) });
     scheduleReconnect(c);
+  } finally {
+    c.connecting = false;
   }
 }
 
@@ -153,6 +163,8 @@ async function onFrame(c: Conn, data: ArrayBuffer): Promise<void> {
     } else if (pkt.op === Op.Message) {
       if (pkt.body.cmd === 'LIVE') setLive(c, true);
       else if (pkt.body.cmd === 'PREPARING') setLive(c, false);
+      // 只采开播期间的弹幕
+      else if (collect && c.recorder) collectDanmu(pkt.body, c.room.roomId, c.room.anchorUid);
     }
   }
 }
@@ -168,13 +180,14 @@ function close(c: Conn): void {
 
 /** 按设置里的追踪列表开关连接；已有的健康连接不动 */
 async function sync(): Promise<void> {
-  const { tracked } = await loadSettings();
+  const { tracked, danmuCollect } = await loadSettings();
+  collect = danmuCollect;
   const want = new Map(tracked.map((t) => [t.roomId, t]));
   for (const c of [...conns.values()]) if (!want.has(c.room.roomId)) close(c);
   for (const room of want.values()) {
     const c = conns.get(room.roomId);
     if (!c) {
-      const fresh: Conn = { room, ws: null, heartbeat: 0, recorder: 0, reconnect: 0, retry: 0, closed: false, cache: null };
+      const fresh: Conn = { room, ws: null, heartbeat: 0, recorder: 0, reconnect: 0, retry: 0, closed: false, connecting: false, cache: null };
       conns.set(room.roomId, fresh);
       void connect(fresh);
     } else {
@@ -197,10 +210,16 @@ onStorageChanged((keys) => {
 });
 // service worker 被浏览器回收后，由定时器唤醒并补连（只检查本地连接，不发请求）
 chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 1 });
+// 过期弹幕每小时清一次
+let pruned = 0;
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === KEEPALIVE_ALARM) {
     void sync();
     void settleStale();
+    if (Date.now() - pruned > 3600_000) {
+      pruned = Date.now();
+      void pruneDanmu().catch(() => {});
+    }
   } else if (a.name === MCP_SCAN_ALARM) onMcpAlarm();
 });
 chrome.runtime.onStartup.addListener(() => void sync());

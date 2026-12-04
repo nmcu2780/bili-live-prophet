@@ -208,7 +208,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
   clearBtn.onclick = () =>
     void showDialog(root, {
       title: '清空数据',
-      lines: ['删除本地保存的「我的预言」历史和全部直播间预言记录（设置和追踪列表保留）。此操作不可撤销。'],
+      lines: ['删除本地保存的「我的预言」历史、全部直播间预言记录、余额快照、AI 模拟盘和采集的弹幕（设置和追踪列表保留）。此操作不可撤销。'],
       cancel: '取消',
       confirm: '清空',
     }).then(async (ok) => {
@@ -241,6 +241,12 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     '直播间追踪',
     tip('收到开播信号后自动记录本场全部预言（含没参与的题）。需要浏览器开着并登录 B 站。'),
   );
+  const danmuRow = switchRow(
+    '采集弹幕（研究用）',
+    `追踪的直播间开播期间，把弹幕存在本机（只存时间、文字、房管 / 粉丝牌 / 大航海等级，不存用户名和 UID；发送者只留每天换一次的匿名编号），保留 ${DANMU_KEEP_DAYS} 天。攒几天后用来分析哪些弹幕信息和预言结果真的相关。`,
+    () => void actions.updateSettings({ danmuCollect: !store.state.settings.danmuCollect }),
+  );
+  const danmuLine = el('div', 'bli-set-hint');
   body.append(
     secTitle('通用设置'),
     modeRow,
@@ -268,6 +274,8 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     trackList,
     addRow,
     trackMsg,
+    danmuRow.row,
+    danmuLine,
   );
 
   async function addRoom(input: string): Promise<void> {
@@ -287,6 +295,16 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
   async function refreshStats(): Promise<void> {
     const s = await actions.storageStats();
     statsLine.textContent = `占用 ${fmtBytes(s.bytes)} · 我的预言 ${s.history} 条 · 直播间预言 ${s.roomProphets} 题 · 余额快照 ${s.balances} 条`;
+    let rooms: DanmuRoomStats[] = [];
+    try {
+      rooms = (await chrome.runtime.sendMessage({ type: 'danmu-stats' } satisfies DanmuRequest)) as DanmuRoomStats[];
+    } catch {
+      // 后台没响应：不显示
+    }
+    const total = rooms.reduce((n, r) => n + r.count, 0);
+    danmuLine.textContent = total
+      ? `已采集 ${total.toLocaleString('zh-CN')} 条弹幕（${rooms.length} 个直播间，最早 ${fmtTime(Math.floor(Math.min(...rooms.map((r) => r.first)) / 1000))}）`
+      : '还没有采集到弹幕';
   }
 
   function renderTracked(tracked: TrackedRoom[], state: State): void {

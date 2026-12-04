@@ -23,6 +23,7 @@ import {
 } from '../app/storage';
 import { balanceSeries, localTzOffset, toCandles, type Timeframe } from '../domain/balance';
 import { mergeHistory } from '../domain/history';
+import { danmuStats, queryDanmu } from './danmu';
 import {
   activeFactorIds,
   buildItems,
@@ -177,6 +178,40 @@ const handlers: Record<ToolName, Handler> = {
           samples: p.samples.map(([t, a, b]) => ({ time: iso(t), A: a, B: b })),
         };
       }),
+    };
+  },
+
+  async get_danmaku(args) {
+    const stats = (await danmuStats()).map((s) => ({
+      room_id: s.room,
+      count: s.count,
+      first: new Date(s.first).toISOString(),
+      last: new Date(s.last).toISOString(),
+    }));
+    if (args.room_id === undefined) return { collecting: (await loadSettings()).danmuCollect, rooms: stats };
+    const roomId = (await fetchRoomInit(num(args.room_id, 0))).roomId;
+    const time = (v: unknown, fallback: number) => {
+      const t = typeof v === 'string' ? Date.parse(v) : Number.NaN;
+      return Number.isFinite(t) ? t : fallback;
+    };
+    const end = time(args.end, Date.now());
+    const start = time(args.start, end - 3 * 3600_000);
+    const list = await queryDanmu(roomId, start, end, Math.min(num(args.limit, 2000), 20000));
+    return {
+      room_id: roomId,
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+      count: list.length,
+      messages: list.map((d) => ({
+        time: new Date(d.t).toISOString(),
+        text: d.text,
+        kind: d.kind,
+        emote: d.emote,
+        admin: d.admin,
+        medal: d.medal,
+        guard: d.guard,
+        who: d.who,
+      })),
     };
   },
 

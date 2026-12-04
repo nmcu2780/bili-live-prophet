@@ -46,7 +46,7 @@ describe('OpenAI 兼容接口', () => {
     expect(events).toEqual(['tool', 'tool_done']);
     expect(calls[0]!.url).toBe('https://api.deepseek.com/chat/completions');
     expect(calls[0]!.headers.authorization).toBe('Bearer sk-x');
-    expect((calls[0]!.body.tools as unknown[]).length).toBe(13);
+    expect((calls[0]!.body.tools as unknown[]).length).toBe(14);
     const second = calls[1]!.body.messages as { role: string; tool_call_id?: string; content: string }[];
     expect(second.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'c1', content: '{"prophets":[]}' });
     expect(second[0]!.content).toContain('10001');

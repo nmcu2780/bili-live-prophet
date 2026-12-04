@@ -1,0 +1,72 @@
+// 弹幕采集（研究用）：从 DANMU_MSG 里取出分析要用的字段。
+// 不存用户名和 UID：发送者只留一个按天加盐的短哈希（能数「多少不同的人」，认不出是谁）。
+
+/** 弹幕只保留最近这么多天 */
+export const DANMU_KEEP_DAYS = 30;
+
+/** 一条存下来的弹幕 */
+export interface DanmuRecord {
+  /** 真实房间号 */
+  room: number;
+  /** 发送时间（毫秒） */
+  t: number;
+  text: string;
+  /** 0 普通，1 节奏风暴，2 抽奖等自动弹幕 */
+  kind: number;
+  /** 是表情弹幕 */
+  emote: boolean;
+  /** 房管 */
+  admin: boolean;
+  /** 这个直播间的粉丝牌等级，没戴本房间的牌为 0 */
+  medal: number;
+  /** 大航海：0 无，1 总督，2 提督，3 舰长 */
+  guard: number;
+  /** 发送者：按天加盐的哈希（8 位十六进制） */
+  who: string;
+}
+
+/** 解析出来、还没算发送者哈希的一条弹幕；senderKey 只在内存里用来算哈希 */
+export type ParsedDanmu = Omit<DanmuRecord, 'who'> & { senderKey: string };
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/**
+ * 解析一条 DANMU_MSG（cmd 可能带后缀，如 DANMU_MSG:4:0:2:2:2:0）。
+ * info[0] 元数据（[4] 毫秒时间，[7] UID 的 CRC32，[9] 弹幕类型，[12] 表情），info[1] 文字，
+ * info[2] 用户（[0] UID，[2] 房管），info[3] 粉丝牌（[0] 等级，[3] 房间号，[12] 主播 UID），info[7] 大航海等级。
+ */
+export function parseDanmu(body: unknown, roomId: number, anchorUid: number, now = Date.now()): ParsedDanmu | null {
+  const b = body as { cmd?: unknown; info?: unknown };
+  if (typeof b?.cmd !== 'string' || !b.cmd.startsWith('DANMU_MSG') || !Array.isArray(b.info)) return null;
+  const info = b.info as unknown[];
+  const text = info[1];
+  if (typeof text !== 'string' || !text) return null;
+  const meta = Array.isArray(info[0]) ? (info[0] as unknown[]) : [];
+  const user = Array.isArray(info[2]) ? (info[2] as unknown[]) : [];
+  const medal = Array.isArray(info[3]) ? (info[3] as unknown[]) : [];
+  const ownMedal = medal.length > 0 && (num(medal[3]) === roomId || (anchorUid > 0 && num(medal[12]) === anchorUid));
+  const uid = num(user[0]);
+  const crc = typeof meta[7] === 'string' ? meta[7] : '';
+  return {
+    room: roomId,
+    t: num(meta[4]) || now,
+    text,
+    kind: num(meta[9]),
+    emote: num(meta[12]) === 1,
+    admin: num(user[2]) === 1,
+    medal: ownMedal ? num(medal[0]) : 0,
+    guard: num(info[7]),
+    senderKey: uid ? `u${uid}` : crc ? `c${crc}` : '',
+  };
+}
+
+/** 内容脚本 → 后台：弹幕库的统计 / 清空（弹幕存在后台的 IndexedDB 里，页面读不到） */
+export type DanmuRequest = { type: 'danmu-stats' } | { type: 'danmu-clear' };
+
+export interface DanmuRoomStats {
+  room: number;
+  count: number;
+  /** 最早 / 最晚一条的时间（毫秒） */
+  first: number;
+  last: number;
+}
