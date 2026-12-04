@@ -5,6 +5,7 @@ import { fmtStake, type CoinMode } from '../../domain/settings';
 import { pct } from '../../domain/stats';
 import { ProphetStatus } from '../../domain/types';
 import { el } from '../dom';
+import { stakeBar } from '../prophetCard';
 
 function answerText(r: ProphetRow): string {
   if (r.status === ProphetStatus.Cancelled) return '已取消';
@@ -33,9 +34,7 @@ function rowCard(r: ProphetRow, opts: RowListOptions): HTMLElement {
   card.append(head, result);
   if (r.counts) {
     const { a, b } = r.counts;
-    card.appendChild(
-      line(label('投注：'), value(`左 ${fmtStake(a, r.ticket, opts.coinMode)} / 右 ${fmtStake(b, r.ticket, opts.coinMode)}`)),
-    );
+    card.appendChild(stakeBar(a, b, { left: fmtStake(a, r.ticket, opts.coinMode), right: fmtStake(b, r.ticket, opts.coinMode) }));
   }
   if (opts.showMine && r.myAnswer) {
     card.appendChild(line(label('我的选择：'), value(r.myAnswer === 1 ? r.answerA || '能' : r.answerB || '不能')));
@@ -74,25 +73,9 @@ export function rowList(rows: readonly ProphetRow[], opts: RowListOptions): HTML
   return wrap;
 }
 
-/** 左右两段比例条 + 图例 */
+/** 左右两边的次数（左胜 / 右胜、押对 / 押错），和预言卡片的人数条同一个样式 */
 export function winBar(left: number, right: number, leftLabel: string, rightLabel: string): HTMLElement {
-  const total = left + right;
-  const lp = total > 0 ? pct(left, total) : 50;
-  const rp = 100 - lp;
-  const lseg = el('div', 'bli-winbar-left', lp > 0 ? `${lp}%` : '');
-  lseg.style.width = `${lp}%`;
-  const rseg = el('div', 'bli-winbar-right', rp > 0 ? `${rp}%` : '');
-  rseg.style.width = `${rp}%`;
-  const bar = el('div', 'bli-winbar');
-  bar.append(lseg, rseg);
-  const legend = el('div', 'bli-winbar-legend');
-  legend.append(
-    el('span', 'bli-legend-left', `${leftLabel} ${left} 次`),
-    el('span', 'bli-legend-right', `${rightLabel} ${right} 次`),
-  );
-  const wrap = el('div', 'bli-winbar-wrap');
-  wrap.append(bar, legend);
-  return wrap;
+  return stakeBar(left, right, { leftLabel, rightLabel, left: `${left}`, right: `${right}` });
 }
 
 /** 押对 / 押错比例条；无记录时显示空提示 */

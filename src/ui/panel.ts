@@ -5,7 +5,7 @@ import type { Actions } from '../app/actions';
 import type { State, Store } from '../app/store';
 import { showDialog } from './dialog';
 import { el } from './dom';
-import { coinIcon, expectedGain, JOIN_ACT, renderProphetCard, tickCountdowns } from './prophetCard';
+import { coinIcon, expectedGain, JOIN_ACT, renderProphetCard, tickCountdowns, type AiPick } from './prophetCard';
 
 export interface Panel {
   root: HTMLElement;
@@ -30,16 +30,24 @@ function prophetNodes(state: State): HTMLElement[] {
   const nodes: HTMLElement[] = [rules];
 
   const done = (p: Prophet) => p.status === ProphetStatus.Settled || p.status === ProphetStatus.Cancelled;
+  // AI 的选择：同一题优先看模拟单，没有再看 AI 的实盘单
+  const aiPicks = new Map<string, { ai: AiPick }>();
+  for (const b of state.paper) {
+    if (b.real && aiPicks.has(b.id)) continue;
+    aiPicks.set(b.id, { ai: { side: b.side, real: b.real, ...(b.gain !== undefined ? { gain: b.gain } : {}) } });
+  }
   const unsettled = state.prophets.filter((p) => !done(p));
-  // 上一轮已结算、我参与过的预言（新一轮开启后由接口移除）
-  const lastSettled = state.prophets.filter((p) => p.status === ProphetStatus.Settled && p.myAnswer > 0);
+  // 上一轮已结算、我或 AI 参与过的预言（新一轮开启后由接口移除）
+  const lastSettled = state.prophets.filter(
+    (p) => p.status === ProphetStatus.Settled && (p.myAnswer > 0 || !!aiPicks.get(p.id)?.ai.side),
+  );
   if (!unsettled.length) nodes.push(el('div', 'bli-empty', '当前主播暂无进行中的预言'));
   // 已结算预言的收益来自历史记录
   const gains = new Map(state.history.map((h) => [h.id, h.coinChange]));
   const mode = state.settings.coinMode;
   nodes.push(
-    ...unsettled.map((p) => renderProphetCard(p, mode)),
-    ...lastSettled.map((p) => renderProphetCard(p, mode, { gain: gains.get(p.id) })),
+    ...unsettled.map((p) => renderProphetCard(p, mode, aiPicks.get(p.id))),
+    ...lastSettled.map((p) => renderProphetCard(p, mode, { gain: gains.get(p.id), ...aiPicks.get(p.id) })),
   );
   if (state.settings.showHistory) {
     const shown = new Set(state.prophets.map((p) => p.id));
@@ -52,6 +60,7 @@ function prophetNodes(state: State): HTMLElement[] {
           gain: h.coinChange,
           meta: [h.anchorName, fmtTime(h.publishTime)].filter(Boolean).join(' · '),
           noBar: !h.counts,
+          ...aiPicks.get(h.id),
         }),
       );
     }
@@ -152,7 +161,8 @@ export function createPanel(store: Store, actions: Actions): Panel {
       state.prophets !== prev?.prophets ||
       state.history !== prev?.history ||
       state.settings.coinMode !== prev?.settings.coinMode ||
-      state.settings.showHistory !== prev?.settings.showHistory
+      state.settings.showHistory !== prev?.settings.showHistory ||
+      state.paper !== prev?.paper
     ) {
       body.replaceChildren(...prophetNodes(state));
     }

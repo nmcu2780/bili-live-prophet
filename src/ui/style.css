@@ -226,6 +226,68 @@
   padding: 14px 14px 16px;
 }
 
+/* 简略版（AI 模拟盘）：更紧凑 */
+.bli-pcard.compact {
+  padding: 10px 12px 12px;
+}
+
+.bli-pcard.compact .bli-pc-opts {
+  margin: 8px 0 10px;
+}
+
+.bli-pcard.compact .bli-pc-opt {
+  height: 36px;
+}
+
+/* AI 选的那一边：选项右上角的小标 */
+.bli-pc-ai-tag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 5px;
+  border-bottom-left-radius: 4px;
+  background: #e0b25a;
+  color: #1f1f27;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+/* 卡片底部：AI 押了哪边、可能收益 / 输赢 */
+.bli-pc-ai {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.bli-pc-ai-who {
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(224, 178, 90, 0.18);
+  color: #e0b25a;
+  font-weight: 600;
+}
+
+.bli-pc-ai-gain {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.bli-pc-ai-gain.pos {
+  color: #2fcf8f;
+}
+
+.bli-pc-ai-gain.neg {
+  color: #ff5c61;
+}
+
 .bli-pc-head {
   display: flex;
   align-items: flex-start;
@@ -753,6 +815,33 @@
 .bli-root .bli-seg-btn.active {
   background: var(--pink);
   color: #fff;
+}
+
+/* 展板 AI 页：顶部「对话 / 模拟盘」切换 */
+.bli-ai-tab {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bli-ai-tab > .bli-seg {
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.bli-ai-tab-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bli-ai-tab-body.scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #44444f transparent;
 }
 
 /* 开关 */
@@ -1389,39 +1478,19 @@
   gap: 12px;
 }
 
-.bli-bt-tab > .bli-seg {
-  align-self: flex-start;
-}
-
 .bli-paper-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-.bli-paper-row {
+.bli-paper-why {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--card);
-}
-
-.bli-paper-row .bli-bt-trade-q {
-  flex: 1;
-  min-width: 0;
-}
-
-.bli-paper-status {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--sub);
-  font-variant-numeric: tabular-nums;
-}
-
-.bli-paper-status.open {
-  color: #e0b25a;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .bli-paper-factors {
@@ -1770,53 +1839,6 @@
   line-height: 1.6;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
   pointer-events: none;
-}
-
-/* 胜负条 */
-.bli-winbar-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.bli-winbar {
-  display: flex;
-  height: 24px;
-  border-radius: 12px;
-  overflow: hidden;
-  font-size: 12px;
-  color: #fff;
-}
-
-.bli-winbar-left,
-.bli-winbar-right {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  transition: width 0.3s ease;
-}
-
-.bli-winbar-left {
-  background: var(--blue);
-}
-
-.bli-winbar-right {
-  background: var(--pink);
-}
-
-.bli-winbar-legend {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.bli-legend-left {
-  color: var(--blue);
-}
-
-.bli-legend-right {
-  color: var(--pink);
 }
 
 /* 各直播间 */

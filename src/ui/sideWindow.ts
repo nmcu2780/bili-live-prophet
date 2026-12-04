@@ -2,9 +2,9 @@
 import type { Actions } from '../app/actions';
 import type { State, StatsTab, Store } from '../app/store';
 import { el } from './dom';
-import { createAiChat, type AiChat } from './stats/aiChat';
-import { createBacktestTab, type BacktestTab } from './stats/backtestTab';
+import { createAiTab, type AiTab } from './stats/aiTab';
 import { createBalanceChart, type BalanceChart } from './stats/balanceChart';
+import { createDataTab, type DataTab } from './stats/dataTab';
 import { roomChoices, roomDataTab } from './stats/roomData';
 import { totalTab } from './stats/tabs';
 
@@ -12,10 +12,10 @@ export interface TabContext {
   actions: Actions;
   /** 资产图：常驻实例，重绘时复用 */
   chart: BalanceChart;
-  /** AI 对话：常驻实例，切走再切回来对话还在 */
-  aiChat: AiChat;
-  /** 回测：常驻实例，进入时重新读数据 */
-  backtest: BacktestTab;
+  /** AI 页（对话 + 模拟盘）：常驻实例，切走再切回来状态还在 */
+  ai: AiTab;
+  /** 数据页：常驻实例，进入时重新读数据 */
+  data: DataTab;
   store: Store;
 }
 
@@ -26,16 +26,16 @@ const TABS: { key: StatsTab; label: string; render: (s: State, ctx: TabContext) 
     key: 'ai',
     label: 'AI',
     render: (s, ctx) => {
-      ctx.aiChat.update(s);
-      return [ctx.aiChat.root];
+      ctx.ai.update(s);
+      return [ctx.ai.root];
     },
   },
   {
-    key: 'backtest',
-    label: '回测',
+    key: 'data',
+    label: '数据',
     render: (s, ctx) => {
-      ctx.backtest.show(s);
-      return [ctx.backtest.root];
+      ctx.data.show(s);
+      return [ctx.data.root];
     },
   },
 ];
@@ -67,8 +67,8 @@ export function createSideWindow(store: Store, actions: Actions): SideWindow {
     actions,
     store,
     chart: createBalanceChart(store),
-    aiChat: createAiChat(store, actions),
-    backtest: createBacktestTab(store),
+    ai: createAiTab(store, actions),
+    data: createDataTab(store),
   };
 
   /** 进入「直播间数据」时读入记录：保留已选的，否则看当前直播间 */
@@ -92,12 +92,12 @@ export function createSideWindow(store: Store, actions: Actions): SideWindow {
       return;
     }
     const tabChanged = !wasVisible || state.statsTab !== prev.statsTab;
-    // AI 页和回测页不跟着数据刷新重建（会打断输入、滚动和选择）；AI 页只同步模型是否已配置
+    // AI 页和数据页不跟着数据刷新重建（会打断输入、滚动和选择）；AI 页自己按需刷新（模型配置、模拟单）
     if (state.statsTab === 'ai' && !tabChanged) {
-      if (state.settings !== prev.settings) ctx.aiChat.update(state);
+      if (state.settings !== prev.settings || state.paper !== prev.paper) ctx.ai.update(state);
       return;
     }
-    if (state.statsTab === 'backtest' && !tabChanged) return;
+    if (state.statsTab === 'data' && !tabChanged) return;
     if (
       state.statsTab === 'room' &&
       (tabChanged || state.settings.tracked !== prev?.settings.tracked || state.anchorId !== prev?.anchorId)
@@ -114,8 +114,7 @@ export function createSideWindow(store: Store, actions: Actions): SideWindow {
       (state.statsTab === 'total' &&
         (state.balances !== prev.balances ||
           state.coins !== prev.coins ||
-          state.chartTf !== prev.chartTf ||
-          state.chartMode !== prev.chartMode ||
+          state.chartRange !== prev.chartRange ||
           state.anchorPick !== prev.anchorPick)) ||
       (state.statsTab === 'room' &&
         (state.roomData !== prev.roomData ||

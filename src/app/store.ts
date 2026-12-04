@@ -1,11 +1,12 @@
 // 单一状态源：set 合并补丁并通知订阅者
-import type { BalancePoint, Timeframe } from '../domain/balance';
+import type { BalancePoint, ChartRange } from '../domain/balance';
+import type { PaperBet } from '../domain/paper';
 import type { RoomProphet } from '../domain/room';
 import { DEFAULT_SETTINGS, type Settings } from '../domain/settings';
 import type { HistoryRecord, Prophet } from '../domain/types';
 import type { McpState, TrackState } from './storage';
 
-export type StatsTab = 'total' | 'room' | 'ai' | 'backtest';
+export type StatsTab = 'total' | 'room' | 'ai' | 'data';
 
 export interface State {
   uid: number;
@@ -27,9 +28,8 @@ export interface State {
   statsTab: StatsTab;
   /** 余额快照（K 线校准点），时间升序 */
   balances: BalancePoint[];
-  /** 资产图的时段与样式 */
-  chartTf: Timeframe;
-  chartMode: 'candle' | 'line';
+  /** 余额折线的时间范围 */
+  chartRange: ChartRange;
   /** 「各直播间」下拉选中的主播名；空 = 当前直播间 */
   anchorPick: string;
   /** 设置（主面板左侧）；只在主面板打开时显示 */
@@ -42,6 +42,8 @@ export interface State {
   /** 展板「直播间数据」当前查看的主播与其记录 */
   roomDataAnchor: number;
   roomData: RoomProphet[];
+  /** AI 模拟盘（含 AI 的实盘单），按下单时间倒序 */
+  paper: PaperBet[];
 }
 
 export const initialState: State = {
@@ -58,8 +60,7 @@ export const initialState: State = {
   boardOpen: false,
   statsTab: 'total',
   balances: [],
-  chartTf: '1h',
-  chartMode: 'candle',
+  chartRange: '7d',
   anchorPick: '',
   settingsOpen: false,
   settings: DEFAULT_SETTINGS,
@@ -67,6 +68,7 @@ export const initialState: State = {
   mcpState: { ports: [], updatedAt: 0 },
   roomDataAnchor: 0,
   roomData: [],
+  paper: [],
 };
 
 export type Listener = (state: State, prev: State) => void;

@@ -21,12 +21,14 @@ import {
   isRoomKey,
   isSettingsKey,
   isMcpStateKey,
+  isPaperKey,
   isTrackStateKey,
   loadBalances,
   loadHistory,
   loadRoomProphets,
   loadSettings,
   loadMcpState,
+  loadPaper,
   loadTrackState,
   onStorageChanged,
   saveHistory,
@@ -97,12 +99,25 @@ export function createActions(roomId: string, store: Store): Actions {
 
   let roomReload = 0;
   async function init(): Promise<void> {
-    const [settings, trackState, mcpState] = await Promise.all([loadSettings(), loadTrackState(), loadMcpState()]);
-    store.set({ settings, trackState, mcpState });
+    const [settings, trackState, mcpState, paper] = await Promise.all([
+      loadSettings(),
+      loadTrackState(),
+      loadMcpState(),
+      loadPaper(),
+    ]);
+    store.set({ settings, trackState, mcpState, paper });
+    let paperReload = 0;
     onStorageChanged((keys) => {
       if (keys.some(isSettingsKey)) void loadSettings().then((s) => store.set({ settings: s }));
       if (keys.some(isTrackStateKey)) void loadTrackState().then((t) => store.set({ trackState: t }));
       if (keys.some(isMcpStateKey)) void loadMcpState().then((m) => store.set({ mcpState: m }));
+      // 模拟单：卡片上显示 AI 的选择、AI 模拟盘页面；一批写入合并成一次读
+      if (keys.some(isPaperKey) && !paperReload) {
+        paperReload = setTimeout(() => {
+          paperReload = 0;
+          void loadPaper().then((p) => store.set({ paper: p }));
+        }, 300) as unknown as number;
+      }
       // 后台每 10 秒可能写一批，合并成一次读
       const s = store.state;
       if (keys.some(isRoomKey) && s.boardOpen && s.statsTab === 'room' && !roomReload) {

@@ -140,15 +140,15 @@ const TF_SECONDS: Record<Exclude<Timeframe, 'session'>, number> = {
   '1d': 86400,
 };
 
-/**
- * 小时段只画最近一段时间，避免几个月的数据补出几十万根分钟 K 线。
- * 每档大约一万根以内。
- */
-export const TF_WINDOW: Partial<Record<Timeframe, number>> = {
-  '1m': 7 * 86400,
-  '5m': 30 * 86400,
-  '15m': 90 * 86400,
-};
+/** 展板余额折线的时间范围；from 返回起点（秒），null = 全部 */
+export type ChartRange = 'today' | '7d' | '30d' | 'all';
+
+export const CHART_RANGES: { value: ChartRange; label: string; from: (now: Date) => number | null }[] = [
+  { value: 'today', label: '今日', from: (now) => new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000 },
+  { value: '7d', label: '7 天', from: (now) => Math.floor(now.getTime() / 1000) - 7 * 86400 },
+  { value: '30d', label: '30 天', from: (now) => Math.floor(now.getTime() / 1000) - 30 * 86400 },
+  { value: 'all', label: '全部', from: () => null },
+];
 
 /** 相邻两个点相隔超过这个时间算新的一场直播 */
 export const SESSION_GAP = 3600;

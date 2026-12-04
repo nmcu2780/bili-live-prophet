@@ -83,7 +83,7 @@ const POP_TITLES: Record<PopKind, { title: string; help: string }> = {
   perm: { title: 'AI 权限', help: 'AI 在扩展里能做什么。对 MCP 接入的 AI 工具同样有效。' },
   logic: {
     title: '预测逻辑库',
-    help: '类似量化交易的「因子库」：每个因子是一条可量化的规则（比如冷门占比、主播最近的倾向），打开的因子组合成你的预测策略。AI 也能自己写规则（自定义因子）。效果去「回测」页看。',
+    help: '类似量化交易的「因子库」：每个因子是一条可量化的规则（比如冷门占比、主播最近的倾向），打开的因子组合成你的预测策略。AI 也能自己写规则（自定义因子）。效果去「数据」页看。',
   },
   history: { title: '历史对话', help: '保存在本机扩展里，最多 50 个。' },
 };
@@ -200,7 +200,7 @@ export function createAiChat(store: Store, actions: Actions): AiChat {
       {
         key: 'allowPaperBet',
         label: '允许 AI 模拟下注',
-        help: 'AI 可以下模拟单：不花硬币，题目结算后按真实结果记盈亏，成绩在「回测 › AI 模拟盘」里看。',
+        help: 'AI 可以下模拟单：不花硬币，题目结算后按真实结果记盈亏，成绩在「AI › 模拟盘」里看。',
       },
       {
         key: 'autoPaper',
