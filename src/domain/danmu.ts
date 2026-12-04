@@ -61,7 +61,11 @@ export function parseDanmu(body: unknown, roomId: number, anchorUid: number, now
 }
 
 /** 内容脚本 → 后台：弹幕库的统计 / 清空（弹幕存在后台的 IndexedDB 里，页面读不到） */
-export type DanmuRequest = { type: 'danmu-stats' } | { type: 'danmu-clear' };
+export type DanmuRequest =
+  | { type: 'danmu-stats' }
+  | { type: 'danmu-clear' }
+  /** 某直播间 [from, to)（毫秒）内的弹幕，按时间升序，最多 limit 条 */
+  | { type: 'danmu-query'; room: number; from: number; to: number; limit: number };
 
 export interface DanmuRoomStats {
   room: number;

@@ -5,7 +5,7 @@ import type { Actions } from '../app/actions';
 import type { RoomTrackState } from '../app/storage';
 import type { State, Store } from '../app/store';
 import { DANMU_KEEP_DAYS, type DanmuRequest, type DanmuRoomStats } from '../domain/danmu';
-import { fmtTime } from '../domain/format';
+import { fmtBytes, fmtTime } from '../domain/format';
 import { AI_PROVIDERS, COIN_MODES, type AiProvider, type TrackedRoom } from '../domain/settings';
 import { showDialog } from './dialog';
 import { el } from './dom';
@@ -28,7 +28,6 @@ export function trackStatusText(st: RoomTrackState | undefined): { text: string;
   return { text: '连接中…', cls: '' };
 }
 
-const fmtBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 
 function download(data: unknown): void {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));

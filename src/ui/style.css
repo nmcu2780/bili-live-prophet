@@ -1574,10 +1574,71 @@
 }
 
 .bli-bt-chart {
+  display: block;
   width: 100%;
   height: 150px;
   border-radius: 8px;
   background: var(--card);
+}
+
+/* 按时间画时，图下的起止时间 */
+.bli-bt-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--sub);
+}
+
+/* 数据页子模块切换：按钮多，允许换行 */
+.bli-data-seg {
+  flex-wrap: wrap;
+  align-self: stretch !important;
+}
+
+.bli-root .bli-data-seg .bli-seg-btn {
+  flex: 1;
+  padding: 5px 4px;
+  white-space: nowrap;
+}
+
+.bli-root .bli-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 弹幕列表 */
+.bli-danmu-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bli-danmu-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.bli-danmu-time {
+  flex-shrink: 0;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.bli-danmu-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.bli-danmu-tags {
+  flex-shrink: 0;
+  color: #e0b25a;
+  font-size: 11px;
 }
 
 .bli-bt-zero {

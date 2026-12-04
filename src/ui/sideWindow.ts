@@ -68,7 +68,7 @@ export function createSideWindow(store: Store, actions: Actions): SideWindow {
     store,
     chart: createBalanceChart(store),
     ai: createAiTab(store, actions),
-    data: createDataTab(store),
+    data: createDataTab(store, actions),
   };
 
   /** 进入「直播间数据」时读入记录：保留已选的，否则看当前直播间 */

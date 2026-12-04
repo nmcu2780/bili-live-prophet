@@ -147,6 +147,10 @@ chrome.runtime.onMessage.addListener((msg: DanmuRequest, _sender, reply) => {
     danmuStats().then(reply, () => reply([]));
     return true;
   }
+  if (msg?.type === 'danmu-query') {
+    queryDanmu(msg.room, msg.from, msg.to, msg.limit).then(reply, () => reply([]));
+    return true;
+  }
   if (msg?.type === 'danmu-clear') {
     clearDanmu().then(() => reply(true), () => reply(false));
     return true;

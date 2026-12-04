@@ -8,7 +8,7 @@ import { el } from '../dom';
 import { coinIcon, stakeBar } from '../prophetCard';
 import { tip } from '../tip';
 import { gainSpan, pctText } from './aiLogic';
-import { curveChart, GOLD, legend, PINK, statCell } from './dataTab';
+import { curveChart, GOLD, legend, PINK, statCell } from './btWidgets';
 
 export interface PaperView {
   root: HTMLElement;
