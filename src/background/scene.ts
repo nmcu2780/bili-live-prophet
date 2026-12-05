@@ -1,4 +1,4 @@
-// 后台：场景插件。PvZ 杂交版——用户在面板里填了主播当前的工坊关卡号后：
+// 后台：场景插件。PvZ 杂交版——用户在面板里填了主播当前的工坊关卡号后（超过 30 分钟没开新题就自动清掉）：
 // - 每道新开的题记下当时的关卡、第几次尝试和关卡数据（逻辑库的关卡特征、数据页都用它）；
 // - 「跑盘」模式下每轮结算后重新取一次关卡数据，下一轮用最新的；「收集」模式只在填关卡号时取一次。
 import {
@@ -7,10 +7,12 @@ import {
   loadPvzTags,
   loadSettings,
   onStorageChanged,
+  removePvzTags,
+  savePvzCurrent,
   savePvzLevel,
   savePvzTags,
 } from '../app/storage';
-import { nextAttempt, parsePvzLevelPage, renumberAttempts, pvzLevelUrl, type PvzLevel, type PvzTag } from '../domain/pvz';
+import { nextAttempt, parsePvzLevelPage, renumberAttempts, splitIdle, pvzLevelUrl, type PvzLevel, type PvzTag } from '../domain/pvz';
 import { ProphetStatus, type Prophet } from '../domain/types';
 import type { PvzRequest, PvzResult } from '../domain/pvzMessages';
 
@@ -110,6 +112,28 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
       info: snapshot,
     };
     added.push(tag);
+  }
+  // 超过 30 分钟没开新题：那一关早就结束了（下播、换游戏、忘了填新关卡号）。
+  // 之后开的题不属于那一关：误记进来的删掉；当前关卡也过期了就清掉，等用户填新的
+  const sessions = new Map<number, PvzTag[]>();
+  for (const t of [...tags.values(), ...added]) {
+    const list = sessions.get(t.session);
+    if (list) list.push(t);
+    else sessions.set(t.session, [t]);
+  }
+  const stale = [...sessions.entries()].flatMap(([since, list]) => splitIdle(list, since).stale);
+  if (stale.length) {
+    const staleIds = new Set(stale.map((t) => t.prophetId));
+    const wrong = stale.filter((t) => tags.has(t.prophetId));
+    for (const t of wrong) {
+      tags.delete(t.prophetId);
+      ownWrites.add(`pvz:tag:${room.anchorUid}:${t.prophetId}`);
+    }
+    await removePvzTags(wrong);
+    if (added.some((t) => staleIds.has(t.prophetId))) {
+      await savePvzCurrent(room.anchorUid, null);
+      return;
+    }
   }
   // 每一段都按时间重新编号：修正以前按旧规则算错的次数（只改编号变了的）
   const bySession = new Map<number, PvzTag[]>();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextAttempt, parsePvzLevelPage, pvzRates, pvzSessions, renumberAttempts, type PvzTag } from '../src/domain/pvz';
+import { nextAttempt, parsePvzLevelPage, pvzRates, pvzSessions, renumberAttempts, splitIdle, type PvzTag } from '../src/domain/pvz';
 import { decide, defaultLogic, parseCustomFactor, selectFactors, type BtItem } from '../src/domain/logic';
 
 /** 按官网关卡页的 Nuxt devalue 格式拼一页（对象里的值是数组下标） */
@@ -120,11 +120,29 @@ describe('pvzSessions', () => {
       ['c', 2],
       ['d', 1],
     ]);
-    expect(pvzSessions(tags, results).map((s) => [s.session, s.attempts, s.outcome])).toEqual([
+    expect(pvzSessions(tags, results, 2060).map((s) => [s.session, s.attempts, s.outcome])).toEqual([
       [100, 2, 'clear'],
       [1000, 1, 'quit'],
       [2000, 1, null],
     ]);
+  });
+});
+
+describe('30 分钟没开新题', () => {
+  it('最后一段超过 30 分钟没开题就算结束，按最后一轮结果判；没等到结果算放弃', () => {
+    const tags = [tag('a', 100, 1, 100), tag('b', 1000, 1, 1000)];
+    const results = new Map<string, 1 | 2>([['a', 2], ['b', 1]]);
+    expect(pvzSessions(tags, results, 1000 + 29 * 60).at(-1)!.outcome).toBeNull();
+    expect(pvzSessions(tags, results, 1000 + 31 * 60).at(-1)!.outcome).toBe('clear');
+    expect(pvzSessions(tags, new Map(), 1000 + 31 * 60).map((s) => s.outcome)).toEqual(['quit', 'quit']);
+  });
+
+  it('隔了 30 分钟以上才开的题不属于这一关（第二天开播还挂着昨天的关卡号）', () => {
+    const list = [{ t: 100 }, { t: 160 }, { t: 160 + 31 * 60 }, { t: 160 + 32 * 60 }];
+    const { valid, stale } = splitIdle(list, 50);
+    expect(valid.map((x) => x.t)).toEqual([100, 160]);
+    expect(stale).toHaveLength(2);
+    expect(splitIdle([{ t: 50 + 31 * 60 }], 50).stale).toHaveLength(1);
   });
 });
 

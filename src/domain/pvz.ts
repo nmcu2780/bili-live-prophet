@@ -48,6 +48,23 @@ export interface PvzTag {
 /** 同一轮（同时开的两道题）之间最多隔多久（秒）：一轮的两道题前后差几秒，快的时候两轮只隔一分钟 */
 export const PVZ_ROUND_SEC = 30;
 
+/** 这么久没开新题，就算主播已经不在打这一关了（下播、换游戏、忘了填新关卡号） */
+export const PVZ_IDLE_SEC = 30 * 60;
+
+/**
+ * 一段里还算数的题和过期的题：从这一段开始（或上一道题）起超过 PVZ_IDLE_SEC 才开的题，
+ * 连同之后的题都不属于这一段（这一关在那之前就已经结束了）。
+ */
+export function splitIdle<T extends Pick<PvzTag, 't'>>(tags: readonly T[], since: number): { valid: T[]; stale: T[] } {
+  const sorted = [...tags].sort((a, b) => a.t - b.t);
+  let last = since;
+  for (const [i, t] of sorted.entries()) {
+    if (t.t - last > PVZ_IDLE_SEC) return { valid: sorted.slice(0, i), stale: sorted.slice(i) };
+    last = t.t;
+  }
+  return { valid: sorted, stale: [] };
+}
+
 /** 关卡页 */
 export const pvzLevelUrl = (id: number) => `https://www.pvzhe.com/levels/${id}`;
 
@@ -160,12 +177,14 @@ export function nextAttempt(tags: readonly Pick<PvzTag, 't' | 'attempt'>[], t: n
 }
 
 /**
- * 主播打过的每一段的结局：一段结束（后面开了新的一段）时，最后一轮开「能」算过关，开「不能」算放弃 / 换关。
- * results：题目 id → 结果（1 = 能，2 = 不能），没结果的题不算。还没结束的段（最后一段）结局为 null。
+ * 主播打过的每一段的结局：一段结束（后面开了新的一段，或 PVZ_IDLE_SEC 没开新题）时，
+ * 最后一轮开「能」算过关，开「不能」或没等到结果算放弃 / 换关。
+ * results：题目 id → 结果（1 = 能，2 = 不能）。还在打的那段（最后一段、最近还在开题）结局为 null。
  */
 export function pvzSessions(
   tags: readonly PvzTag[],
   results: ReadonlyMap<string, 1 | 2>,
+  nowSec: number,
 ): { anchorUid: number; level: number; session: number; attempts: number; outcome: 'clear' | 'quit' | null; end: number }[] {
   const by = new Map<string, PvzTag[]>();
   for (const t of tags) {
@@ -185,13 +204,15 @@ export function pvzSessions(
       level: last.level,
       session: last.session,
       attempts: last.attempt,
-      outcome: r === 1 ? ('clear' as const) : r === 2 ? ('quit' as const) : null,
+      outcome: r === 1 ? ('clear' as const) : ('quit' as const),
       end: last.t,
     };
   });
   out.sort((a, b) => a.session - b.session);
-  // 每个主播最后一段还在打：没有结局
+  // 每个主播最后一段、而且最近还在开题：还在打，没有结局
   const latest = new Map<number, number>();
   for (const s of out) latest.set(s.anchorUid, Math.max(latest.get(s.anchorUid) ?? 0, s.session));
-  return out.map((s) => (latest.get(s.anchorUid) === s.session ? { ...s, outcome: null } : s));
+  return out.map((s) =>
+    latest.get(s.anchorUid) === s.session && nowSec - s.end <= PVZ_IDLE_SEC ? { ...s, outcome: null } : s,
+  );
 }

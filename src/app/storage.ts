@@ -222,6 +222,15 @@ export async function loadPvzTags(anchorUid?: number): Promise<PvzTag[]> {
 export const savePvzTags = (tags: readonly PvzTag[]) =>
   setItems(Object.fromEntries(tags.map((t) => [`${pvzTagPrefix(t.anchorUid)}${t.prophetId}`, t])));
 
+export async function removePvzTags(tags: readonly PvzTag[]): Promise<void> {
+  if (!tags.length) return;
+  try {
+    await area()?.remove(tags.map((t) => `${pvzTagPrefix(t.anchorUid)}${t.prophetId}`));
+  } catch {
+    // 扩展上下文失效
+  }
+}
+
 export const isPvzKey = (k: string) => k.startsWith(PVZ_PREFIX);
 
 // ---------- 追踪状态（后台写，界面读） ----------

@@ -325,11 +325,11 @@ export function createPvzView(): DataView {
         }
         const names = new Map(records.map((r) => [r.anchorUid, r.anchorName]));
         const infoOf = new Map(tags.map((t) => [`${t.anchorUid}:${t.session}`, t.info]));
-        const all = pvzSessions(tags, results).reverse();
+        const all = pvzSessions(tags, results, Math.floor(Date.now() / 1000)).reverse();
         const intro = el(
           'div',
           'bli-set-hint',
-          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关；还在打的那关没有结局。',
+          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关。换关号、或超过 30 分钟没开新题，这一关就算结束；还在打的那关没有结局。',
         );
         render = () => {
           range.setTimes(all.map((x) => x.session));
