@@ -1,5 +1,7 @@
 // 场景插件「PvZ 杂交版」：主播玩创意工坊关卡，用户手动填关卡号，
 // 从官网 www.pvzhe.com 的关卡页取关卡数据（完成 / 失败 / 放弃、标签），每轮题目记下当时的关卡、第几次尝试和关卡数据。
+// 官网计数是游戏上报的事件次数：一局结束报一个完成 / 失败 / 放弃；「游玩」是进入关卡的次数（一次进入可以连打好几局），
+// 所以「局数」= 完成 + 失败 + 放弃。直播时观众会跟着打同一关，跑盘模式定时取数，看直播中新增的局里通关的比例。
 
 /** 官网关卡数据 */
 export interface PvzLevel {
@@ -21,12 +23,20 @@ export interface PvzLevel {
   fetchedAt: number;
 }
 
+/** 官网的四个计数 */
+export type PvzCounts = Pick<PvzLevel, 'plays' | 'completions' | 'failures' | 'abandons'>;
+
+/** 某一时刻的计数（t：秒） */
+export interface PvzSnap extends PvzCounts {
+  t: number;
+}
+
 /** 某个主播当前在打的关卡（用户填的） */
 export interface PvzCurrent {
   level: number;
   /** 这一段（同一关卡、从第 1 次尝试算起）开始的时间（秒）；换关或「重置次数」时更新 */
   since: number;
-  /** collect：填关卡号时取一次数据；run：每轮结算后重新取一次（跑实盘 / 模拟盘时用） */
+  /** collect：填关卡号时取一次数据；run：直播中每隔一会儿重新取一次（跑实盘 / 模拟盘时用） */
   mode: 'collect' | 'run';
 }
 
@@ -43,6 +53,62 @@ export interface PvzTag {
   t: number;
   /** 当时的关卡数据；没取到时为 null */
   info: Omit<PvzLevel, 'fetchedAt'> | null;
+  /** 这一段开始时的计数（旧记录没有） */
+  base?: PvzSnap;
+  /** info 是什么时候取的（秒；旧记录没有） */
+  infoAt?: number;
+}
+
+/** 局数 = 完成 + 失败 + 放弃 */
+export const pvzGames = (c: Pick<PvzCounts, 'completions' | 'failures' | 'abandons'>) => c.completions + c.failures + c.abandons;
+
+/** 全体玩家平均打几局出一次通关；还没人通关时为 null */
+export function pvzGamesPerClear(c: Pick<PvzCounts, 'completions' | 'failures' | 'abandons'>): number | null {
+  return c.completions ? pvzGames(c) / c.completions : null;
+}
+
+/** 比例 k/n 的 95% 置信区间（Wilson），用来表示样本少时比例有多不可靠 */
+export function wilson(k: number, n: number): [number, number] {
+  if (!n) return [0, 1];
+  const z = 1.96;
+  const p = k / n;
+  const d = 1 + (z * z) / n;
+  const c = (p + (z * z) / (2 * n)) / d;
+  const h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+
+/** 直播中（开打后）新增的局：多少局、通关几局、通关率和 95% 范围（0–1）、每分钟几局 */
+export interface PvzLive {
+  games: number;
+  clears: number;
+  failures: number;
+  abandons: number;
+  rate: number | null;
+  range: [number, number];
+  minutes: number;
+  perMin: number;
+  /** 开打前的数和直播中的数合起来估计的每局通关率（0–1，加一平滑） */
+  estimate: number;
+}
+
+export function pvzLive(base: PvzSnap, now: PvzCounts, nowSec: number): PvzLive {
+  const clears = Math.max(0, now.completions - base.completions);
+  const failures = Math.max(0, now.failures - base.failures);
+  const abandons = Math.max(0, now.abandons - base.abandons);
+  const games = clears + failures + abandons;
+  const minutes = Math.max(0, (nowSec - base.t) / 60);
+  return {
+    games,
+    clears,
+    failures,
+    abandons,
+    rate: games ? clears / games : null,
+    range: wilson(clears, games),
+    minutes,
+    perMin: minutes > 0 ? games / minutes : 0,
+    estimate: (now.completions + 1) / (pvzGames(now) + 2),
+  };
 }
 
 /** 同一轮（同时开的两道题）之间最多隔多久（秒）：一轮的两道题前后差几秒，快的时候两轮只隔一分钟 */

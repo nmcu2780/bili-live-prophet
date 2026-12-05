@@ -1662,6 +1662,15 @@
   background: var(--card);
 }
 
+/* 关卡表：点一行看流量图 */
+.bli-bt-table tr.clickable {
+  cursor: pointer;
+}
+
+.bli-bt-table tr.clickable:hover td {
+  background: rgba(255, 255, 255, 0.04);
+}
+
 /* 按时间画时，图下的起止时间 */
 .bli-bt-axis {
   display: flex;

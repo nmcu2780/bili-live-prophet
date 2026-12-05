@@ -7,7 +7,7 @@ import { sortRoomProphets, type RoomProphet } from '../domain/room';
 import { normalizeSettings, type Settings } from '../domain/settings';
 import type { ChatTurn } from '../ai/chat';
 import type { PaperBet } from '../domain/paper';
-import type { PvzCurrent, PvzLevel, PvzTag } from '../domain/pvz';
+import type { PvzCurrent, PvzLevel, PvzSnap, PvzTag } from '../domain/pvz';
 import type { HistoryRecord } from '../domain/types';
 
 const SETTINGS_KEY = 'settings';

@@ -1,8 +1,9 @@
 // 数据页的数据浏览：扩展存在本机的各类数据——我的预言、直播间记录、余额快照、弹幕。
 // 每类都能按主播 / 直播间和时间筛选；列表一次显示一页，往下点「显示更多」。
 import type { State } from '../../app/store';
-import { loadPvzTags, loadRoomProphets } from '../../app/storage';
-import { pvzLevelUrl, pvzRates, pvzSessions } from '../../domain/pvz';
+import { loadPvzSnaps, loadPvzTags, loadRoomProphets } from '../../app/storage';
+import { pvzGamesPerClear, pvzLevelUrl, pvzLive, pvzRates, pvzSessions, wilson, type PvzSnap, type PvzTag } from '../../domain/pvz';
+import { legend } from './btWidgets';
 import type { DanmuRecord, DanmuRequest, DanmuRoomStats } from '../../domain/danmu';
 import { fmtTime } from '../../domain/format';
 import { historyRows, roomRows, type ProphetRow } from '../../domain/rows';
@@ -308,7 +309,82 @@ export function createDanmuView(): DataView {
 
 // ---------- PvZ 关卡 ----------
 
-/** 场景插件 PvZ 记下的每一关：打了几次、结局（过关 / 放弃），以及当时的关卡数据 */
+/**
+ * 一关的流量图：按时间分桶，每桶新增的完成（绿）/ 失败（红）/ 放弃（灰）局数叠起来。
+ * 累计数只会涨，看不出快慢；看每段时间新增了多少、里面通关的占多少。
+ */
+function flowChart(snaps: readonly PvzSnap[], from: number, to: number): HTMLElement {
+  const box = el('div', 'bli-bt-out');
+  const inRange = snaps.filter((x) => x.t >= from - 120 && x.t <= to);
+  if (inRange.length < 2) {
+    box.appendChild(el('div', 'bli-set-hint', '这一关没有直播中的计数（要在「跑盘」模式下才会定时取数）。'));
+    return box;
+  }
+  const t0 = inRange[0]!.t;
+  const t1 = inRange.at(-1)!.t;
+  const BIN = Math.max(60, Math.ceil((t1 - t0) / 30 / 60) * 60);
+  const bins: { c: number; f: number; a: number }[] = [];
+  for (let i = 1; i < inRange.length; i++) {
+    const prev = inRange[i - 1]!;
+    const cur = inRange[i]!;
+    const k = Math.floor((cur.t - t0) / BIN);
+    bins[k] ??= { c: 0, f: 0, a: 0 };
+    bins[k]!.c += Math.max(0, cur.completions - prev.completions);
+    bins[k]!.f += Math.max(0, cur.failures - prev.failures);
+    bins[k]!.a += Math.max(0, cur.abandons - prev.abandons);
+  }
+  const n = Math.max(1, bins.length);
+  const max = Math.max(1, ...bins.map((b) => (b ? b.c + b.f + b.a : 0)));
+  const W = 360;
+  const H = 110;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'bli-bt-chart');
+  const bw = W / n;
+  bins.forEach((b, i) => {
+    if (!b) return;
+    let y = H;
+    for (const [v, color] of [
+      [b.c, '#2fcf8f'],
+      [b.f, '#ff5c61'],
+      [b.a, '#6b6b78'],
+    ] as const) {
+      const h = (v / max) * (H - 4);
+      if (!h) continue;
+      y -= h;
+      const r = document.createElementNS(NS, 'rect');
+      for (const [k, val] of Object.entries({ x: i * bw + 1, y, width: Math.max(1, bw - 2), height: h, fill: color })) {
+        r.setAttribute(k, String(val));
+      }
+      svg.appendChild(r);
+    }
+  });
+  const total = bins.reduce((s, b) => ({ c: s.c + (b?.c ?? 0), f: s.f + (b?.f ?? 0), a: s.a + (b?.a ?? 0) }), { c: 0, f: 0, a: 0 });
+  const games = total.c + total.f + total.a;
+  const [lo, hi] = wilson(total.c, games);
+  const axis = el('div', 'bli-bt-axis');
+  axis.append(el('span', '', fmtTime(t0).slice(11, 16)), el('span', '', `每格 ${BIN / 60} 分钟`), el('span', '', fmtTime(t1).slice(11, 16)));
+  box.append(
+    legend([
+      ['完成', '#2fcf8f'],
+      ['失败', '#ff5c61'],
+      ['放弃', '#6b6b78'],
+    ]),
+    svg as unknown as HTMLElement,
+    axis,
+    el(
+      'div',
+      'bli-set-hint',
+      games
+        ? `这段时间新增 ${games} 局：完成 ${total.c}、失败 ${total.f}、放弃 ${total.a}，通关 ${((total.c / games) * 100).toFixed(1)}%（95% 可能 ${(lo * 100).toFixed(1)}–${(hi * 100).toFixed(1)}%）`
+        : '这段时间没有新增的局',
+    ),
+  );
+  return box;
+}
+
+/** 场景插件 PvZ 记下的每一关：打了几次、结局（过关 / 放弃），开打前的难度和直播中跟打的通关率 */
 export function createPvzView(): DataView {
   const root = el('div', 'bli-bt-out');
   const range = createTimeRange();
@@ -324,13 +400,21 @@ export function createPvzView(): DataView {
           if (r.status === ProphetStatus.Settled && (r.correctAnswer === 1 || r.correctAnswer === 2)) results.set(r.id, r.correctAnswer);
         }
         const names = new Map(records.map((r) => [r.anchorUid, r.anchorName]));
-        const infoOf = new Map(tags.map((t) => [`${t.anchorUid}:${t.session}`, t.info]));
+        // 每一段最早和最晚的题：最早的带开打前的数，最晚的带最新的数
+        const firstOf = new Map<string, PvzTag>();
+        const lastOf = new Map<string, PvzTag>();
+        for (const t of tags) {
+          const k = `${t.anchorUid}:${t.session}`;
+          if (!firstOf.has(k) || t.t < firstOf.get(k)!.t) firstOf.set(k, t);
+          if (!lastOf.has(k) || t.t > lastOf.get(k)!.t) lastOf.set(k, t);
+        }
         const all = pvzSessions(tags, results, Math.floor(Date.now() / 1000)).reverse();
         const intro = el(
           'div',
           'bli-set-hint',
-          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关。换关号、或超过 30 分钟没开新题，这一关就算结束；还在打的那关没有结局。',
+          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关。换关号、或超过 30 分钟没开新题，这一关就算结束。「开打前」是主播开打前官网的通关率和全体平均几局通关一次；「直播中」是开打后观众跟打新增的局里通关的比例（跑盘模式才有）。点一行看这一关的流量图。',
         );
+        const detail = el('div', 'bli-bt-out');
         render = () => {
           range.setTimes(all.map((x) => x.session));
           const span = range.span();
@@ -346,6 +430,7 @@ export function createPvzView(): DataView {
           );
           const controls = el('div', 'bli-bt-controls');
           controls.append(range.select);
+          detail.replaceChildren();
           root.replaceChildren(
             intro,
             controls,
@@ -355,11 +440,17 @@ export function createPvzView(): DataView {
               ? paged(list, (slice) => {
                   const t = el('table', 'bli-bt-table');
                   const head = el('tr');
-                  for (const h of ['开始', '关卡', '通关率', '次数', '结局']) head.appendChild(el('th', '', h));
+                  for (const h of ['开始', '关卡', '开打前', '直播中', '次数', '结局']) head.appendChild(el('th', '', h));
                   t.appendChild(head);
                   for (const x of slice) {
-                    const info = infoOf.get(`${x.anchorUid}:${x.session}`) ?? null;
-                    const rates = info ? pvzRates(info) : null;
+                    const k = `${x.anchorUid}:${x.session}`;
+                    const first = firstOf.get(k);
+                    const last = lastOf.get(k);
+                    const info = last?.info ?? first?.info ?? null;
+                    const before = first?.base ?? first?.info ?? null;
+                    const rates = before ? pvzRates(before) : null;
+                    const per = before ? pvzGamesPerClear(before) : null;
+                    const live = last?.base && last.info ? pvzLive(last.base, last.info, last.infoAt ?? last.t) : null;
                     const link = el('a', 'bli-pvz-name', `#${x.level}${info?.name ? ` ${info.name}` : ''}`);
                     link.href = pvzLevelUrl(x.level);
                     link.target = '_blank';
@@ -368,11 +459,20 @@ export function createPvzView(): DataView {
                     level.append(link, el('div', 'bli-set-hint', [names.get(x.anchorUid), ...(info?.tags ?? [])].filter(Boolean).join(' · ')));
                     const outcome = el('td', '', x.outcome === 'clear' ? '过关' : x.outcome === 'quit' ? '放弃' : '进行中');
                     if (x.outcome) outcome.style.color = x.outcome === 'clear' ? '#2fcf8f' : '#ff5c61';
-                    const tr = el('tr');
+                    const tr = el('tr', 'clickable');
+                    tr.title = '看这一关的流量图';
+                    tr.onclick = () => {
+                      detail.replaceChildren(el('div', 'bli-set-hint', '加载中…'));
+                      void loadPvzSnaps(x.level).then((snaps) => {
+                        detail.replaceChildren(el('div', 'bli-set-sub', `#${x.level} 直播中的流量`), flowChart(snaps, x.session, x.end + 600));
+                        detail.scrollIntoView({ block: 'nearest' });
+                      });
+                    };
                     tr.append(
                       el('td', '', fmtTime(x.session).slice(5, 16)),
                       level,
-                      el('td', '', rates ? `${rates.clear.toFixed(1)}%` : '--'),
+                      el('td', '', rates ? `${rates.clear.toFixed(1)}%${per ? ` · ${per.toFixed(1)} 局` : ''}` : '--'),
+                      el('td', '', live?.games ? `${((live.rate ?? 0) * 100).toFixed(1)}% · ${live.games} 局` : '--'),
                       el('td', '', String(x.attempts)),
                       outcome,
                     );
@@ -381,6 +481,7 @@ export function createPvzView(): DataView {
                   return t;
                 })
               : el('div', 'bli-empty', tags.length ? '这个范围里没有关卡记录' : '还没有关卡记录：在设置 › 场景插件里给直播间打开 PvZ，再在押注面板里填关卡号'),
+            detail,
           );
         };
         render();

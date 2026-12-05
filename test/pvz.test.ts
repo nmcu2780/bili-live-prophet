@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextAttempt, parsePvzLevelPage, pvzRates, pvzSessions, renumberAttempts, splitIdle, type PvzTag } from '../src/domain/pvz';
+import { nextAttempt, parsePvzLevelPage, pvzRates, pvzGamesPerClear, pvzLive, pvzSessions, renumberAttempts, splitIdle, wilson, type PvzTag } from '../src/domain/pvz';
 import { decide, defaultLogic, parseCustomFactor, selectFactors, type BtItem } from '../src/domain/logic';
 
 /** 按官网关卡页的 Nuxt devalue 格式拼一页（对象里的值是数组下标） */
@@ -146,6 +146,33 @@ describe('30 分钟没开新题', () => {
   });
 });
 
+describe('直播中的计数', () => {
+  // 今晚 #22905 的实际计数：开打前 6/6/11，11 分钟后 19/19/23
+  const base = { t: 0, plays: 77, completions: 6, failures: 6, abandons: 11 };
+  const now = { plays: 137, completions: 19, failures: 19, abandons: 23 };
+
+  it('平均几局通关一次 = （完成 + 失败 + 放弃）÷ 完成；没人通关时为 null', () => {
+    expect(pvzGamesPerClear(base)).toBeCloseTo(23 / 6);
+    expect(pvzGamesPerClear({ completions: 0, failures: 5, abandons: 1 })).toBeNull();
+  });
+
+  it('只算开打后新增的局，并给出 95% 范围', () => {
+    const live = pvzLive(base, now, 660);
+    expect([live.games, live.clears, live.failures, live.abandons]).toEqual([38, 13, 13, 12]);
+    expect(live.rate).toBeCloseTo(13 / 38);
+    expect(live.perMin).toBeCloseTo(38 / 11);
+    const [lo, hi] = live.range;
+    expect(lo).toBeGreaterThan(0.2);
+    expect(hi).toBeLessThan(0.51);
+  });
+
+  it('样本越少范围越宽', () => {
+    const narrow = wilson(100, 300);
+    const wide = wilson(1, 3);
+    expect(wide[1] - wide[0]).toBeGreaterThan(narrow[1] - narrow[0]);
+  });
+});
+
 describe('逻辑库的 PvZ 特征', () => {
   const item = (id: string, t: number, result: 1 | 2 | null, pvz?: PvzTag): BtItem => ({
     id,
@@ -174,6 +201,19 @@ describe('逻辑库的 PvZ 特征', () => {
     expect(decide(item('x', 0, null, tag('x', 1, 2, 0, 30)), [], logic).side).toBeNull();
     expect(decide(item('x', 0, null, tag('x', 1, 3, 0, 10)), [], logic).side).toBeNull();
     expect(decide(item('x', 0, null), [], logic).side).toBeNull();
+  });
+
+  it('直播中通关率和「估计通关率 − A 占比」能当条件', () => {
+    const live: PvzTag = {
+      ...tag('x', 1, 1, 0, 30),
+      base: { t: 0, plays: 0, completions: 30, failures: 70, abandons: 0 },
+      infoAt: 600,
+    };
+    // 开打后新增 0 局：直播中通关率不成立
+    expect(decide(item('x', 0, null, live), [], ruleLogic([{ feature: 'level_live_clear', op: '>=', value: 0 }])).side).toBeNull();
+    // 估计通关率 (30+1)/(100+2) ≈ 30.4%，A 占 30/100 = 30%：差约 +0.4
+    expect(decide(item('x', 0, null, live), [], ruleLogic([{ feature: 'level_edge', op: '>', value: 0 }])).side).toBe(1);
+    expect(decide(item('x', 0, null, live), [], ruleLogic([{ feature: 'level_edge', op: '>', value: 1 }])).side).toBeNull();
   });
 
   it('主播过关率只看已经打完的关，不含当前这一关', () => {

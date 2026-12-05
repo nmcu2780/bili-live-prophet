@@ -1,13 +1,15 @@
 // 页面侧：场景插件 PvZ 的状态（当前直播间主播的关卡、关卡数据、第几次尝试）和操作
 import type { PvzRequest, PvzResult } from '../domain/pvzMessages';
-import type { PvzCurrent, PvzLevel } from '../domain/pvz';
-import { isPvzKey, loadPvzCurrent, loadPvzLevel, loadPvzTags, onStorageChanged, savePvzCurrent } from './storage';
+import type { PvzCurrent, PvzLevel, PvzSnap } from '../domain/pvz';
+import { isPvzKey, loadPvzBase, loadPvzCurrent, loadPvzLevel, loadPvzTags, onStorageChanged, savePvzCurrent } from './storage';
 import type { Store } from './store';
 
 export interface PvzView {
   anchorUid: number;
   cur: PvzCurrent | null;
   level: PvzLevel | null;
+  /** 这一关开打前的计数（后台记下后才有） */
+  base: PvzSnap | null;
   /** 这一段已经到第几次尝试（还没开题为 0） */
   attempt: number;
   /** 取关卡数据失败的原因 */
@@ -42,13 +44,17 @@ export function createPvzActions(store: Store): PvzActions {
     }
     const anchorUid = store.state.anchorId;
     const cur = await loadPvzCurrent(anchorUid);
-    const [level, tags] = await Promise.all([cur ? loadPvzLevel(cur.level) : null, loadPvzTags(anchorUid)]);
+    const [level, tags, base] = await Promise.all([
+      cur ? loadPvzLevel(cur.level) : null,
+      loadPvzTags(anchorUid),
+      cur ? loadPvzBase(anchorUid, cur.since) : null,
+    ]);
     const attempt = cur
       ? Math.max(0, ...tags.filter((t) => t.session === cur.since && t.level === cur.level).map((t) => t.attempt))
       : 0;
     const prev = store.state.pvz;
     store.set({
-      pvz: { anchorUid, cur, level, attempt, error: prev?.anchorUid === anchorUid ? prev.error : '', loading: prev?.loading ?? false },
+      pvz: { anchorUid, cur, level, base, attempt, error: prev?.anchorUid === anchorUid ? prev.error : '', loading: prev?.loading ?? false },
     });
   }
 
