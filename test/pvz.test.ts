@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextAttempt, parsePvzLevelPage, pvzRates, pvzGamesPerClear, pvzLive, pvzSessions, renumberAttempts, splitIdle, wilson, type PvzTag } from '../src/domain/pvz';
+import { nextAttempt, parsePvzLevelPage, pvzRates, pvzGamesPerClear, pvzLive, pvzSeries, pvzSessions, renumberAttempts, splitIdle, wilson, type PvzTag } from '../src/domain/pvz';
 import { decide, defaultLogic, parseCustomFactor, selectFactors, type BtItem } from '../src/domain/logic';
 
 /** 按官网关卡页的 Nuxt devalue 格式拼一页（对象里的值是数组下标） */
@@ -164,6 +164,19 @@ describe('直播中的计数', () => {
     const [lo, hi] = live.range;
     expect(lo).toBeGreaterThan(0.2);
     expect(hi).toBeLessThan(0.51);
+  });
+
+  it('变化曲线：每分钟新增几局、最近一段时间和开打以来的通关率', () => {
+    const snap = (t: number, c: number, f: number, a: number) => ({ t, plays: 0, completions: c, failures: f, abandons: a });
+    const snaps = [snap(0, 6, 6, 11), snap(60, 8, 7, 12), snap(120, 9, 8, 13), snap(420, 19, 19, 23)];
+    const s = pvzSeries(snaps, snaps[0]!, 300);
+    expect(s.map((p) => p.gamesPerMin)).toEqual([4, 3, 31 / 5]);
+    expect(s[0]!.clearsPerMin).toBe(2);
+    // 最后一点：最近 5 分钟从 t=120 算起，新增 61-30=31 局里通关 10 局
+    expect(s[2]!.recent!.games).toBe(31);
+    expect(s[2]!.recent!.rate).toBeCloseTo(10 / 31);
+    // 开打以来：新增 38 局通关 13 局
+    expect(s[2]!.sinceBase).toBeCloseTo(13 / 38);
   });
 
   it('样本越少范围越宽', () => {

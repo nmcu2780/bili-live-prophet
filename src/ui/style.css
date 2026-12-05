@@ -1662,7 +1662,18 @@
   background: var(--card);
 }
 
-/* 关卡表：点一行看流量图 */
+/* 关卡数据变化曲线 */
+.bli-level-chart {
+  height: 280px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.bli-level-chart[hidden] {
+  display: none;
+}
+
+/* 关卡表：点一行看它的数据变化 */
 .bli-bt-table tr.clickable {
   cursor: pointer;
 }

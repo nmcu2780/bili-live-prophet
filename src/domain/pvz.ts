@@ -282,3 +282,45 @@ export function pvzSessions(
     latest.get(s.anchorUid) === s.session && nowSec - s.end <= PVZ_IDLE_SEC ? { ...s, outcome: null } : s,
   );
 }
+
+// ---------- 关卡计数的变化曲线 ----------
+
+/** 曲线上的一个点（t：秒；率是 0–1） */
+export interface PvzSeriesPoint {
+  t: number;
+  /** 和上一次取数之间：每分钟新增几局、其中通关几局 */
+  gamesPerMin: number;
+  clearsPerMin: number;
+  /** 最近 window 秒内新增的局里通关的比例和 95% 范围；局数太少时为 null */
+  recent: { rate: number; lo: number; hi: number; games: number } | null;
+  /** 开打以来新增的局里通关的比例；还没有新增局时为 null */
+  sinceBase: number | null;
+}
+
+/**
+ * 把累计计数变成看得出变化的曲线：每段时间新增多少局（流量）、最近一段时间的通关率（滑动窗口，带 95% 范围）、
+ * 开打以来的通关率。累计数只会涨，直接画看不出快慢。
+ */
+export function pvzSeries(snaps: readonly PvzSnap[], base: PvzSnap | null, windowSec = 300, minGames = 3): PvzSeriesPoint[] {
+  const out: PvzSeriesPoint[] = [];
+  let j = 0;
+  for (let i = 1; i < snaps.length; i++) {
+    const cur = snaps[i]!;
+    const prev = snaps[i - 1]!;
+    const dt = Math.max(1, cur.t - prev.t) / 60;
+    while (j < i - 1 && snaps[j + 1]!.t <= cur.t - windowSec) j++;
+    const from = snaps[j]!;
+    const games = pvzGames(cur) - pvzGames(from);
+    const clears = cur.completions - from.completions;
+    const [lo, hi] = wilson(clears, games);
+    const fromBase = base ? pvzGames(cur) - pvzGames(base) : 0;
+    out.push({
+      t: cur.t,
+      gamesPerMin: Math.max(0, pvzGames(cur) - pvzGames(prev)) / dt,
+      clearsPerMin: Math.max(0, cur.completions - prev.completions) / dt,
+      recent: games >= minGames ? { rate: clears / games, lo, hi, games } : null,
+      sinceBase: base && fromBase > 0 ? (cur.completions - base.completions) / fromBase : null,
+    });
+  }
+  return out;
+}
