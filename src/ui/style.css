@@ -1669,6 +1669,35 @@
   overflow: hidden;
 }
 
+.bli-level-chart {
+  position: relative;
+}
+
+/* 曲线图光标处的浮动提示 */
+.bli-chart-tip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(20, 20, 26, 0.92);
+  border: 1px solid #34343e;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bli-chart-tip[hidden] {
+  display: none;
+}
+
+.bli-chart-tip-time {
+  color: var(--sub);
+}
+
 .bli-level-chart[hidden] {
   display: none;
 }

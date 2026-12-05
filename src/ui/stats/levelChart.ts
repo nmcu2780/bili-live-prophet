@@ -2,6 +2,7 @@
 // 只画四个数：通关率、失败率、放弃率（右轴 %）和游玩次数（左轴）；「刷新」马上去官网取一次。
 import { ColorType, createChart, CrosshairMode, LineSeries, type IChartApi, type UTCTimestamp } from 'lightweight-charts';
 import { localTzOffset } from '../../domain/balance';
+import { fmtTime } from '../../domain/format';
 import { pvzRates, type PvzSnap } from '../../domain/pvz';
 import { el } from '../dom';
 import { tip } from '../tip';
@@ -19,6 +20,23 @@ export interface LevelChart {
   show(title: string, snaps: readonly PvzSnap[], from: number, to: number): void;
   /** 点「刷新」时调用：去官网取一次，再用新数据调 show；失败返回原因 */
   onRefresh: (() => Promise<string | null>) | null;
+}
+
+/** 四个数：通关 / 失败 / 放弃率（各自的线色）和游玩 */
+function valueSpans(snap: PvzSnap): HTMLElement[] {
+  const r = pvzRates(snap);
+  const out: HTMLElement[] = [];
+  if (r) {
+    for (const line of LINES) {
+      const s = el('span', '', `${line.label} ${r[line.key].toFixed(1)}%`);
+      s.style.color = line.color;
+      out.push(s);
+    }
+  }
+  const plays = el('span', '', `游玩 ${snap.plays.toLocaleString('zh-CN')}`);
+  plays.style.color = PLAYS_COLOR;
+  out.push(plays);
+  return out;
 }
 
 export function createLevelChart(): LevelChart {
@@ -44,22 +62,13 @@ export function createLevelChart(): LevelChart {
       const list = snaps.filter((x) => x.t >= from - 300 && x.t <= to);
       title.replaceChildren(
         `${name} 数据变化`,
-        tip('官网的通关率、失败率、放弃率（右边刻度，%）和游玩次数（左边刻度）随时间的变化。跑盘模式下每 45 秒取一次，「刷新」马上取一次。'),
+        tip('官网的通关率、失败率、放弃率（右边刻度，%）和游玩次数（左边刻度）随时间的变化，光标停在哪里就显示那个时刻的四个数。跑盘模式下每 45 秒取一次，「刷新」马上取一次。'),
       );
       const last = list.at(-1);
-      const r = last ? pvzRates(last) : null;
-      latest.replaceChildren(
-        ...(last && r
-          ? [
-              el('span', '', `通关 ${r.clear.toFixed(1)}%`),
-              el('span', '', `失败 ${r.fail.toFixed(1)}%`),
-              el('span', '', `放弃 ${r.abandon.toFixed(1)}%`),
-              el('span', '', `游玩 ${last.plays.toLocaleString('zh-CN')}`),
-            ]
-          : []),
-      );
+      latest.replaceChildren(...(last ? valueSpans(last) : []));
       chart?.remove();
       chart = null;
+      box.replaceChildren();
       const enough = list.length >= 2;
       box.hidden = !enough;
       credit.hidden = !enough;
@@ -98,6 +107,28 @@ export function createLevelChart(): LevelChart {
       });
       plays.setData(rows.map((x) => ({ time: x.time, value: x.plays })));
       chart.timeScale().fitContent();
+
+      // 光标处的浮动提示：这个时刻的四个数
+      const tooltip = el('div', 'bli-chart-tip');
+      tooltip.hidden = true;
+      box.appendChild(tooltip);
+      const byTime = new Map(rows.map((x, i) => [x.time as number, list[i]!]));
+      chart.subscribeCrosshairMove((param) => {
+        const snap = param.time === undefined ? undefined : byTime.get(param.time as number);
+        if (!snap || !param.point) {
+          tooltip.hidden = true;
+          return;
+        }
+        tooltip.replaceChildren(el('div', 'bli-chart-tip-time', fmtTime(snap.t).slice(5, 16)), ...valueSpans(snap));
+        tooltip.hidden = false;
+        // 放在光标右上方，靠边时翻到另一侧
+        const w = tooltip.offsetWidth;
+        const h = tooltip.offsetHeight;
+        const x = param.point.x + 14 + w > box.clientWidth ? param.point.x - 14 - w : param.point.x + 14;
+        const y = Math.max(4, Math.min(box.clientHeight - h - 4, param.point.y - h - 10));
+        tooltip.style.left = `${Math.max(4, x)}px`;
+        tooltip.style.top = `${y}px`;
+      });
     },
   };
 
