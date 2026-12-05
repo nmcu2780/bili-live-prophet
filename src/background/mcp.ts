@@ -13,7 +13,6 @@ import {
   loadBalances,
   loadHistory,
   loadPaper,
-  loadPvzBase,
   loadPvzCurrent,
   loadPvzLevel,
   loadPvzTags,
@@ -28,7 +27,7 @@ import {
 import { balanceSeries, localTzOffset, toCandles, type Timeframe } from '../domain/balance';
 import { mergeHistory } from '../domain/history';
 import { danmuStats, queryDanmu } from './danmu';
-import { pvzGamesPerClear, pvzLive, pvzRates, type PvzTag } from '../domain/pvz';
+import { pvzRates, type PvzTag } from '../domain/pvz';
 import {
   activeFactorIds,
   buildItems,
@@ -117,12 +116,9 @@ async function pvzContext(anchorUid: number) {
   if ((await loadSettings()).scenes[String(anchorUid)] !== 'pvz') return {};
   const cur = await loadPvzCurrent(anchorUid);
   if (!cur) return { pvz: { current_level: null, note: '开了 PvZ 插件，但用户还没填当前关卡' } };
-  const [level, tags, base] = await Promise.all([loadPvzLevel(cur.level), loadPvzTags(anchorUid), loadPvzBase(anchorUid, cur.since)]);
+  const [level, tags] = await Promise.all([loadPvzLevel(cur.level), loadPvzTags(anchorUid)]);
   const attempt = Math.max(0, ...tags.filter((t) => t.session === cur.since && t.level === cur.level).map((t) => t.attempt));
   const rates = level ? pvzRates(level) : null;
-  const per = base ? pvzGamesPerClear(base) : level ? pvzGamesPerClear(level) : null;
-  const live = base && level ? pvzLive(base, level, level.fetchedAt) : null;
-  const pct1 = (v: number) => Number((v * 100).toFixed(1));
   return {
     pvz: {
       current_level: cur.level,
@@ -135,21 +131,8 @@ async function pvzContext(anchorUid: number) {
       attempts_so_far: attempt,
       level_started_at: iso(cur.since),
       mode: cur.mode,
-      games_per_clear_before_stream: per === null ? null : Number(per.toFixed(1)),
-      live: live
-        ? {
-            games: live.games,
-            clears: live.clears,
-            failures: live.failures,
-            abandons: live.abandons,
-            clear_rate: live.rate === null ? null : pct1(live.rate),
-            clear_rate_95: [pct1(live.range[0]), pct1(live.range[1])],
-            games_per_min: Number(live.perMin.toFixed(2)),
-            minutes: Number(live.minutes.toFixed(1)),
-            data_at: iso(level!.fetchedAt),
-          }
-        : null,
-      note: '关卡数据来自 www.pvzhe.com（全体玩家），一局结束上报一个完成 / 失败 / 放弃，率 = 各自 ÷ 三者之和；games_per_clear_before_stream = 主播开打前全体平均几局出一次通关；live 是开打后观众跟打新增的局（跑盘模式每 45 秒更新，clear_rate_95 是 95% 可能范围）；attempts_so_far 是主播这一关已开过几轮题',
+      data_at: level ? iso(level.fetchedAt) : null,
+      note: '关卡数据来自 www.pvzhe.com（全体玩家），率 = 完成 / 失败 / 放弃 ÷ 三者之和；跑盘模式每 45 秒更新；attempts_so_far 是主播这一关已开过几轮题',
     },
   };
 }

@@ -1,8 +1,9 @@
 // 数据页的数据浏览：扩展存在本机的各类数据——我的预言、直播间记录、余额快照、弹幕。
 // 每类都能按主播 / 直播间和时间筛选；列表一次显示一页，往下点「显示更多」。
 import type { State } from '../../app/store';
-import { loadPvzBase, loadPvzSnaps, loadPvzTags, loadRoomProphets } from '../../app/storage';
-import { pvzGamesPerClear, pvzLevelUrl, pvzLive, pvzRates, pvzSessions, type PvzTag } from '../../domain/pvz';
+import { loadPvzSnaps, loadPvzTags, loadRoomProphets } from '../../app/storage';
+import { pvzLevelUrl, pvzRates, pvzSessions, type PvzTag } from '../../domain/pvz';
+import type { PvzRequest, PvzResult } from '../../domain/pvzMessages';
 import { createLevelChart } from './levelChart';
 import type { DanmuRecord, DanmuRequest, DanmuRoomStats } from '../../domain/danmu';
 import { fmtTime } from '../../domain/format';
@@ -339,13 +340,29 @@ export function createPvzView(): DataView {
         const intro = el(
           'div',
           'bli-set-hint',
-          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关。换关号、或超过 30 分钟没开新题，这一关就算结束。「开打前」是主播开打前官网的通关率和全体平均几局通关一次；「直播中」是开打后观众跟打新增的局里通关的比例（跑盘模式才有）。上面的图是关卡数据的变化曲线，默认最近一关，点表格里的一行换成那一关。',
+          '在押注面板「当前关卡」里填过的每一关：主播开了几轮题（第几次尝试），结局按这一关最后一轮的结果算——开「能」算过关，开「不能」算放弃 / 换关。换关号、或超过 30 分钟没开新题，这一关就算结束。上面的图是关卡数据的变化曲线，默认最近一关，点表格里的一行换成那一关。',
         );
-        const showChart = (x: (typeof all)[number]) =>
-          void Promise.all([loadPvzSnaps(x.level), loadPvzBase(x.anchorUid, x.session)]).then(([snaps, base]) => {
-            const name = (lastOf.get(`${x.anchorUid}:${x.session}`) ?? firstOf.get(`${x.anchorUid}:${x.session}`))?.info?.name;
-            chart.show(`#${x.level}${name ? ` ${name}` : ''}`, snaps, base, x.session, x.outcome ? x.end + 600 : Math.floor(Date.now() / 1000));
-          });
+        const showChart = (x: (typeof all)[number]) => {
+          const name = (lastOf.get(`${x.anchorUid}:${x.session}`) ?? firstOf.get(`${x.anchorUid}:${x.session}`))?.info?.name;
+          const label = `#${x.level}${name ? ` ${name}` : ''}`;
+          const draw = () =>
+            loadPvzSnaps(x.level).then((snaps) =>
+              chart.show(label, snaps, x.session, x.outcome ? x.end + 600 : Math.floor(Date.now() / 1000)),
+            );
+          // 刷新：让后台马上去官网取一次（会追加一个数据点），再重画
+          chart.onRefresh = async () => {
+            let error: string | null = null;
+            try {
+              const res = (await chrome.runtime.sendMessage({ type: 'pvz-fetch', level: x.level } satisfies PvzRequest)) as PvzResult;
+              if (!res.ok) error = res.error;
+            } catch (e) {
+              error = `扩展后台没有响应：${e instanceof Error ? e.message : String(e)}`;
+            }
+            await draw();
+            return error;
+          };
+          void draw();
+        };
         render = () => {
           range.setTimes(all.map((x) => x.session));
           const span = range.span();
@@ -371,17 +388,14 @@ export function createPvzView(): DataView {
               ? paged(list, (slice) => {
                   const t = el('table', 'bli-bt-table');
                   const head = el('tr');
-                  for (const h of ['开始', '关卡', '开打前', '直播中', '次数', '结局']) head.appendChild(el('th', '', h));
+                  for (const h of ['开始', '关卡', '通关率', '次数', '结局']) head.appendChild(el('th', '', h));
                   t.appendChild(head);
                   for (const x of slice) {
                     const k = `${x.anchorUid}:${x.session}`;
                     const first = firstOf.get(k);
                     const last = lastOf.get(k);
                     const info = last?.info ?? first?.info ?? null;
-                    const before = first?.base ?? first?.info ?? null;
-                    const rates = before ? pvzRates(before) : null;
-                    const per = before ? pvzGamesPerClear(before) : null;
-                    const live = last?.base && last.info ? pvzLive(last.base, last.info, last.infoAt ?? last.t) : null;
+                    const rates = info ? pvzRates(info) : null;
                     const link = el('a', 'bli-pvz-name', `#${x.level}${info?.name ? ` ${info.name}` : ''}`);
                     link.href = pvzLevelUrl(x.level);
                     link.target = '_blank';
@@ -399,8 +413,7 @@ export function createPvzView(): DataView {
                     tr.append(
                       el('td', '', fmtTime(x.session).slice(5, 16)),
                       level,
-                      el('td', '', rates ? `${rates.clear.toFixed(1)}%${per ? ` · ${per.toFixed(1)} 局` : ''}` : '--'),
-                      el('td', '', live?.games ? `${((live.rate ?? 0) * 100).toFixed(1)}% · ${live.games} 局` : '--'),
+                      el('td', '', rates ? `${rates.clear.toFixed(1)}%` : '--'),
                       el('td', '', String(x.attempts)),
                       outcome,
                     );

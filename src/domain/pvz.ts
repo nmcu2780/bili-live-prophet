@@ -1,7 +1,6 @@
 // 场景插件「PvZ 杂交版」：主播玩创意工坊关卡，用户手动填关卡号，
 // 从官网 www.pvzhe.com 的关卡页取关卡数据（完成 / 失败 / 放弃、标签），每轮题目记下当时的关卡、第几次尝试和关卡数据。
-// 官网计数是游戏上报的事件次数：一局结束报一个完成 / 失败 / 放弃；「游玩」是进入关卡的次数（一次进入可以连打好几局），
-// 所以「局数」= 完成 + 失败 + 放弃。直播时观众会跟着打同一关，跑盘模式定时取数，看直播中新增的局里通关的比例。
+// 跑盘模式下直播中定时取数，记下通关率 / 失败率 / 放弃率 / 游玩的变化。
 
 /** 官网关卡数据 */
 export interface PvzLevel {
@@ -53,62 +52,6 @@ export interface PvzTag {
   t: number;
   /** 当时的关卡数据；没取到时为 null */
   info: Omit<PvzLevel, 'fetchedAt'> | null;
-  /** 这一段开始时的计数（旧记录没有） */
-  base?: PvzSnap;
-  /** info 是什么时候取的（秒；旧记录没有） */
-  infoAt?: number;
-}
-
-/** 局数 = 完成 + 失败 + 放弃 */
-export const pvzGames = (c: Pick<PvzCounts, 'completions' | 'failures' | 'abandons'>) => c.completions + c.failures + c.abandons;
-
-/** 全体玩家平均打几局出一次通关；还没人通关时为 null */
-export function pvzGamesPerClear(c: Pick<PvzCounts, 'completions' | 'failures' | 'abandons'>): number | null {
-  return c.completions ? pvzGames(c) / c.completions : null;
-}
-
-/** 比例 k/n 的 95% 置信区间（Wilson），用来表示样本少时比例有多不可靠 */
-export function wilson(k: number, n: number): [number, number] {
-  if (!n) return [0, 1];
-  const z = 1.96;
-  const p = k / n;
-  const d = 1 + (z * z) / n;
-  const c = (p + (z * z) / (2 * n)) / d;
-  const h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
-  return [Math.max(0, c - h), Math.min(1, c + h)];
-}
-
-/** 直播中（开打后）新增的局：多少局、通关几局、通关率和 95% 范围（0–1）、每分钟几局 */
-export interface PvzLive {
-  games: number;
-  clears: number;
-  failures: number;
-  abandons: number;
-  rate: number | null;
-  range: [number, number];
-  minutes: number;
-  perMin: number;
-  /** 开打前的数和直播中的数合起来估计的每局通关率（0–1，加一平滑） */
-  estimate: number;
-}
-
-export function pvzLive(base: PvzSnap, now: PvzCounts, nowSec: number): PvzLive {
-  const clears = Math.max(0, now.completions - base.completions);
-  const failures = Math.max(0, now.failures - base.failures);
-  const abandons = Math.max(0, now.abandons - base.abandons);
-  const games = clears + failures + abandons;
-  const minutes = Math.max(0, (nowSec - base.t) / 60);
-  return {
-    games,
-    clears,
-    failures,
-    abandons,
-    rate: games ? clears / games : null,
-    range: wilson(clears, games),
-    minutes,
-    perMin: minutes > 0 ? games / minutes : 0,
-    estimate: (now.completions + 1) / (pvzGames(now) + 2),
-  };
 }
 
 /** 同一轮（同时开的两道题）之间最多隔多久（秒）：一轮的两道题前后差几秒，快的时候两轮只隔一分钟 */
@@ -283,44 +226,3 @@ export function pvzSessions(
   );
 }
 
-// ---------- 关卡计数的变化曲线 ----------
-
-/** 曲线上的一个点（t：秒；率是 0–1） */
-export interface PvzSeriesPoint {
-  t: number;
-  /** 和上一次取数之间：每分钟新增几局、其中通关几局 */
-  gamesPerMin: number;
-  clearsPerMin: number;
-  /** 最近 window 秒内新增的局里通关的比例和 95% 范围；局数太少时为 null */
-  recent: { rate: number; lo: number; hi: number; games: number } | null;
-  /** 开打以来新增的局里通关的比例；还没有新增局时为 null */
-  sinceBase: number | null;
-}
-
-/**
- * 把累计计数变成看得出变化的曲线：每段时间新增多少局（流量）、最近一段时间的通关率（滑动窗口，带 95% 范围）、
- * 开打以来的通关率。累计数只会涨，直接画看不出快慢。
- */
-export function pvzSeries(snaps: readonly PvzSnap[], base: PvzSnap | null, windowSec = 300, minGames = 3): PvzSeriesPoint[] {
-  const out: PvzSeriesPoint[] = [];
-  let j = 0;
-  for (let i = 1; i < snaps.length; i++) {
-    const cur = snaps[i]!;
-    const prev = snaps[i - 1]!;
-    const dt = Math.max(1, cur.t - prev.t) / 60;
-    while (j < i - 1 && snaps[j + 1]!.t <= cur.t - windowSec) j++;
-    const from = snaps[j]!;
-    const games = pvzGames(cur) - pvzGames(from);
-    const clears = cur.completions - from.completions;
-    const [lo, hi] = wilson(clears, games);
-    const fromBase = base ? pvzGames(cur) - pvzGames(base) : 0;
-    out.push({
-      t: cur.t,
-      gamesPerMin: Math.max(0, pvzGames(cur) - pvzGames(prev)) / dt,
-      clearsPerMin: Math.max(0, cur.completions - prev.completions) / dt,
-      recent: games >= minGames ? { rate: clears / games, lo, hi, games } : null,
-      sinceBase: base && fromBase > 0 ? (cur.completions - base.completions) / fromBase : null,
-    });
-  }
-  return out;
-}

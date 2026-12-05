@@ -3,7 +3,7 @@
 import type { Actions } from '../app/actions';
 import type { State } from '../app/store';
 import { fmtTime } from '../domain/format';
-import { pvzGamesPerClear, pvzLevelUrl, pvzLive, pvzRates } from '../domain/pvz';
+import { pvzLevelUrl, pvzRates } from '../domain/pvz';
 import { el } from './dom';
 import { tip } from './tip';
 
@@ -22,7 +22,7 @@ export function createPvzCard(actions: Actions): PvzCard {
   title.append(
     'PvZ 当前关卡',
     tip(
-      '主播换关时填工坊关卡号（游戏里输入的那个 ID）。之后每轮题目会记下当时的关卡、第几次尝试和官网的关卡数据，逻辑库可以用这些特征回测。超过 30 分钟没开新题会自动清掉关卡号（这一关算结束），之后要重新填。「收集」只在填关卡号时取一次数据；「跑盘」直播中每 45 秒重新取一次，算出开打后观众跟打新增的局里通关的比例（带 95% 可能范围），跑实盘 / 模拟盘时用。「全体约 N 局通关一次」= 官网（完成 + 失败 + 放弃）÷ 完成，用开打前的数。',
+      '主播换关时填工坊关卡号（游戏里输入的那个 ID）。之后每轮题目会记下当时的关卡、第几次尝试和官网的关卡数据，逻辑库可以用这些特征回测。超过 30 分钟没开新题会自动清掉关卡号（这一关算结束），之后要重新填。「收集」只在填关卡号时取一次数据；「跑盘」直播中每 45 秒重新取一次，记下通关 / 失败 / 放弃率和游玩的变化（展板 › 数据 › 关卡里看曲线），跑实盘 / 模拟盘时用。',
     ),
   );
   const modeSeg = el('div', 'bli-seg');
@@ -63,8 +63,6 @@ export function createPvzCard(actions: Actions): PvzCard {
   name.rel = 'noopener noreferrer';
   const tags = el('div', 'bli-pvz-tags');
   const stats = el('div', 'bli-pvz-stats');
-  const perClear = el('div', 'bli-pvz-stats');
-  const live = el('div', 'bli-pvz-stats');
   const attempt = el('div', 'bli-pvz-attempt');
   const resetBtn = el('button', 'bli-btn small', '重置次数');
   resetBtn.title = '同一关重新从第 1 次算（次数算错时用）';
@@ -79,7 +77,7 @@ export function createPvzCard(actions: Actions): PvzCard {
   const meta = el('div', 'bli-set-hint');
   const errLine = el('div', 'bli-set-hint err');
   const info = el('div', 'bli-pvz-info');
-  info.append(name, tags, stats, perClear, live, attempt, attemptRow, meta);
+  info.append(name, tags, stats, attempt, attemptRow, meta);
 
   root.append(head, inputRow, info, errLine);
 
@@ -111,17 +109,6 @@ export function createPvzCard(actions: Actions): PvzCard {
             ]
           : []),
       );
-      // 全体平均几局通关一次：用开打前的计数（开打后观众跟打会改变它）
-      const per = pvz.base ? pvzGamesPerClear(pvz.base) : level ? pvzGamesPerClear(level) : null;
-      perClear.textContent = per === null ? '' : `全体约 ${per.toFixed(1)} 局通关一次${pvz.base ? '（开打前）' : ''}`;
-      // 直播中新增的局（跑盘模式定时取数）
-      const lv = pvz.base && level ? pvzLive(pvz.base, level, level.fetchedAt) : null;
-      live.textContent =
-        lv && lv.games
-          ? `直播中 +${lv.games} 局（${lv.perMin.toFixed(1)} 局/分）· 通关 ${pct(lv.rate! * 100)}（可能 ${pct(lv.range[0] * 100)}–${pct(lv.range[1] * 100)}）`
-          : cur.mode === 'run'
-            ? '直播中还没有新增的局'
-            : '';
       attempt.textContent = pvz.attempt ? `第 ${pvz.attempt} 次尝试` : '下一轮是第 1 次';
       meta.textContent = [
         level ? `数据取于 ${fmtTime(level.fetchedAt).slice(5, 16)}` : '',

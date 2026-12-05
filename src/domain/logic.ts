@@ -8,7 +8,7 @@ import type { HistoryRecord, Prophet, Side } from './types';
 import { ProphetStatus } from './types';
 import { finalCounts, roomProphetTime, type RoomProphet } from './room';
 import { odds, winGain } from './stats';
-import { pvzGames, pvzGamesPerClear, pvzLive, pvzRates, type PvzTag } from './pvz';
+import { pvzRates, type PvzTag } from './pvz';
 
 // ---------- 因子定义 ----------
 
@@ -236,13 +236,6 @@ export const FEATURES: readonly FeatureSpec[] = [
   { key: 'level_abandon', label: 'PvZ：关卡放弃率（%）' },
   { key: 'level_plays', label: 'PvZ：关卡游玩次数（官网）' },
   { key: 'level_attempt', label: 'PvZ：主播这一关第几次尝试' },
-  { key: 'level_games_per_clear', label: 'PvZ：全体玩家平均几局出一次通关（开打前的官网计数：局数 = 完成 + 失败 + 放弃）；还没人通关时条件不成立' },
-  { key: 'level_attempt_ratio', label: 'PvZ：主播已打局数 ÷ 全体平均几局通关一次' },
-  { key: 'level_live_clear', label: 'PvZ：直播中（开打后观众跟打）新增的局里通关的比例（%）；还没有新增局时条件不成立' },
-  { key: 'level_live_games', label: 'PvZ：直播中新增了多少局（样本量，配合 level_live_clear 用）' },
-  { key: 'level_live_per_min', label: 'PvZ：直播中每分钟新增几局（跟打热度）' },
-  { key: 'level_est_clear', label: 'PvZ：开打前加直播中合起来估计的每局通关率（%）' },
-  { key: 'level_edge', label: 'PvZ：估计每局通关率（%）减 A 人数占比（%）；正数说明「能」被低估' },
   { key: 'level_tags', label: 'PvZ：关卡标签（用「、」连起来的文字，如 运气关、我是僵尸）', text: true },
   {
     key: 'anchor_clear_rate',
@@ -365,34 +358,6 @@ function featureValue(c: Condition, item: BtItem, prior: readonly BtItem[]): num
       return item.pvz?.info?.plays ?? null;
     case 'level_attempt':
       return item.pvz?.attempt ?? null;
-    case 'level_games_per_clear':
-    case 'level_attempt_ratio': {
-      const counts = item.pvz?.base ?? item.pvz?.info;
-      const per = counts ? pvzGamesPerClear(counts) : null;
-      if (per === null) return null;
-      return c.feature === 'level_games_per_clear' ? per : item.pvz!.attempt / per;
-    }
-    case 'level_live_clear':
-    case 'level_live_games':
-    case 'level_live_per_min':
-    case 'level_est_clear':
-    case 'level_edge': {
-      const tag = item.pvz;
-      if (!tag?.info) return null;
-      const live = tag.base ? pvzLive(tag.base, tag.info, tag.infoAt ?? tag.t) : null;
-      switch (c.feature) {
-        case 'level_live_clear':
-          return live?.rate != null ? live.rate * 100 : null;
-        case 'level_live_games':
-          return live?.games ?? null;
-        case 'level_live_per_min':
-          return live?.perMin ?? null;
-        case 'level_est_clear':
-          return ((tag.info.completions + 1) / (pvzGames(tag.info) + 2)) * 100;
-        default:
-          return total ? ((tag.info.completions + 1) / (pvzGames(tag.info) + 2)) * 100 - (item.a / total) * 100 : null;
-      }
-    }
     case 'level_tags':
       return item.pvz?.info ? item.pvz.info.tags.join('、') : null;
     case 'anchor_clear_rate':
@@ -530,13 +495,6 @@ const SHORT_FEATURE: Record<string, string> = {
   level_abandon: '关卡放弃率%',
   level_plays: '关卡游玩数',
   level_attempt: '第几次尝试',
-  level_games_per_clear: '平均几局通关',
-  level_attempt_ratio: '已打局数÷平均局数',
-  level_live_clear: '直播中通关率%',
-  level_live_games: '直播中局数',
-  level_live_per_min: '直播中每分钟局数',
-  level_est_clear: '估计通关率%',
-  level_edge: '通关率−A占比',
   level_tags: '关卡标签',
   anchor_clear_rate: '主播近{w}关过关率%',
   anchor_avg_attempts: '主播近{w}关平均尝试',

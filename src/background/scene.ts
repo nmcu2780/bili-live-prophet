@@ -1,23 +1,19 @@
 // 后台：场景插件。PvZ 杂交版——用户在面板里填了主播当前的工坊关卡号后（超过 30 分钟没开新题就自动清掉）：
 // - 每道新开的题记下当时的关卡、第几次尝试和关卡数据（逻辑库的关卡特征、数据页都用它）；
-// - 记下这一关开打前的计数（base），之后的新增就是直播中（观众跟打）打出来的局；
 // - 「跑盘」模式下每隔 REFRESH_GAP_MS 重新取一次，计数存成时间序列；「收集」模式只在填关卡号时取一次。
 import {
   appendPvzSnap,
-  loadPvzBase,
   loadPvzCurrent,
   loadPvzLevel,
-  loadPvzSnaps,
   loadPvzTags,
   loadSettings,
   onStorageChanged,
   removePvzTags,
-  savePvzBase,
   savePvzCurrent,
   savePvzLevel,
   savePvzTags,
 } from '../app/storage';
-import { nextAttempt, parsePvzLevelPage, renumberAttempts, splitIdle, pvzLevelUrl, type PvzCounts, type PvzLevel, type PvzSnap, type PvzTag } from '../domain/pvz';
+import { nextAttempt, parsePvzLevelPage, renumberAttempts, splitIdle, pvzLevelUrl, type PvzLevel, type PvzTag } from '../domain/pvz';
 import type { Prophet } from '../domain/types';
 import type { PvzRequest, PvzResult } from '../domain/pvzMessages';
 
@@ -27,7 +23,7 @@ interface RoomRef {
 
 /** 跑盘模式下多久重新取一次关卡数据（后台追踪每 10 秒送一次题目来，到点就取） */
 const REFRESH_GAP_MS = 45_000;
-/** 开打前的计数最多可以比这一段开始早这么久（填关卡号时取的那一份） */
+/** 存着的关卡数据比这一段开始还早这么久，就重新取 */
 const BASE_SLACK_SEC = 120;
 
 const fetching = new Map<number, Promise<PvzLevel>>();
@@ -55,8 +51,6 @@ export function fetchPvzLevel(id: number): Promise<PvzLevel> {
   fetching.set(id, job);
   return job;
 }
-
-const pick = ({ plays, completions, failures, abandons }: PvzCounts): PvzCounts => ({ plays, completions, failures, abandons });
 
 // 每个主播已记下的题（读一次后放在内存；别处改了 pvz:tag 就作废重读）
 const tagCache = new Map<number, Map<string, PvzTag>>();
@@ -88,41 +82,18 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
   const tags = await tagsOf(room.anchorUid);
   let info = await loadPvzLevel(cur.level);
 
-  // 这一段开打前的计数：在重新取数之前定下来，取已有数据里最早、又不早于这一段开始的那份
-  // （定时取数的序列、这一段已记下的题带的数、存着的关卡数据）
-  let base = await loadPvzBase(room.anchorUid, cur.since);
-  if (!base) {
-    const candidates: PvzSnap[] = (await loadPvzSnaps(cur.level)).filter((x) => x.t >= cur.since - BASE_SLACK_SEC);
-    for (const t of tags.values()) {
-      if (t.session === cur.since && t.level === cur.level && t.info) candidates.push({ ...pick(t.info), t: t.infoAt ?? t.t });
-    }
-    if (info && info.fetchedAt >= cur.since - BASE_SLACK_SEC) candidates.push({ ...pick(info), t: info.fetchedAt });
-    const earliest = candidates.sort((a, b) => a.t - b.t)[0];
-    if (earliest) {
-      base = earliest;
-      await savePvzBase(room.anchorUid, cur.since, base);
-    }
-  }
-
   // 跑盘模式定时重新取；收集模式只在没有、或数据比这一段还旧时取
   const outdated = !info || info.fetchedAt < cur.since - BASE_SLACK_SEC;
   const due = Date.now() - (fetchedAt.get(cur.level) ?? (info?.fetchedAt ?? 0) * 1000) > REFRESH_GAP_MS;
   if (outdated || (cur.mode === 'run' && due)) info = await fetchPvzLevel(cur.level).catch(() => info);
-  // 刚填关卡号、之前没有数据：用这次取到的
-  if (!base && info && info.fetchedAt >= cur.since - BASE_SLACK_SEC) {
-    base = { ...pick(info), t: info.fetchedAt };
-    await savePvzBase(room.anchorUid, cur.since, base);
-  }
 
   // 给新开的题记下关卡（填关卡号之前开的题不算；从历史补回来的题没有开题时间，也不算——那是列表里早就有过的题）
   const session = [...tags.values()].filter((t) => t.session === cur.since && t.level === cur.level);
   const added: PvzTag[] = [];
   let snapshot: PvzTag['info'] = null;
-  let infoAt: number | undefined;
   if (info) {
-    const { fetchedAt: at, ...rest } = info;
+    const { fetchedAt: _fetched, ...rest } = info;
     snapshot = rest;
-    infoAt = at;
   }
   const open = prophets
     .filter((p) => p.pushTime > 0)
@@ -138,8 +109,6 @@ async function observe(room: RoomRef, prophets: readonly Prophet[]): Promise<voi
       attempt: nextAttempt([...session, ...added], t),
       t,
       info: snapshot,
-      ...(base ? { base } : {}),
-      ...(infoAt ? { infoAt } : {}),
     };
     added.push(tag);
   }

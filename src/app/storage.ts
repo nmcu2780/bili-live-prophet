@@ -250,11 +250,6 @@ export async function appendPvzSnap(id: number, snap: PvzSnap): Promise<void> {
   await setItems({ [pvzSnapKey(id)]: [...list, snap].slice(-MAX_SNAPS) });
 }
 
-/** 一段（主播的某一关）开始时的计数：直播中的新增都和它比 */
-const pvzBaseKey = (anchorUid: number, since: number) => `${PVZ_PREFIX}base:${anchorUid}:${since}`;
-export const loadPvzBase = (anchorUid: number, since: number) => getOne<PvzSnap>(pvzBaseKey(anchorUid, since));
-export const savePvzBase = (anchorUid: number, since: number, base: PvzSnap) => setItems({ [pvzBaseKey(anchorUid, since)]: base });
-
 export const isPvzKey = (k: string) => k.startsWith(PVZ_PREFIX);
 
 // ---------- 追踪状态（后台写，界面读） ----------
