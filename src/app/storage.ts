@@ -231,6 +231,30 @@ export async function removePvzTags(tags: readonly PvzTag[]): Promise<void> {
   }
 }
 
+/** 关卡计数的时间序列（每次取到的数和上次不同才追加），按时间升序 */
+const pvzSnapKey = (id: number) => `${PVZ_PREFIX}snap:${id}`;
+const MAX_SNAPS = 3000;
+export const loadPvzSnaps = async (id: number) => (await getOne<PvzSnap[]>(pvzSnapKey(id))) ?? [];
+export async function appendPvzSnap(id: number, snap: PvzSnap): Promise<void> {
+  const list = await loadPvzSnaps(id);
+  const last = list.at(-1);
+  if (
+    last &&
+    last.plays === snap.plays &&
+    last.completions === snap.completions &&
+    last.failures === snap.failures &&
+    last.abandons === snap.abandons
+  ) {
+    return;
+  }
+  await setItems({ [pvzSnapKey(id)]: [...list, snap].slice(-MAX_SNAPS) });
+}
+
+/** 一段（主播的某一关）开始时的计数：直播中的新增都和它比 */
+const pvzBaseKey = (anchorUid: number, since: number) => `${PVZ_PREFIX}base:${anchorUid}:${since}`;
+export const loadPvzBase = (anchorUid: number, since: number) => getOne<PvzSnap>(pvzBaseKey(anchorUid, since));
+export const savePvzBase = (anchorUid: number, since: number, base: PvzSnap) => setItems({ [pvzBaseKey(anchorUid, since)]: base });
+
 export const isPvzKey = (k: string) => k.startsWith(PVZ_PREFIX);
 
 // ---------- 追踪状态（后台写，界面读） ----------
