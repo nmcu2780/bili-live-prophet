@@ -41,6 +41,14 @@ export function aiBaseUrl(cfg: AiConfig): string {
   return (cfg.baseUrl.trim() || fallback).replace(/\/+$/, '');
 }
 
+export type DanmuMode = 'off' | 'auto' | 'manual';
+
+export const DANMU_MODES: { value: DanmuMode; label: string }[] = [
+  { value: 'off', label: '关' },
+  { value: 'auto', label: '自动' },
+  { value: 'manual', label: '手动' },
+];
+
 export interface Settings {
   coinMode: CoinMode;
   /** 点选项直接下注，不弹「我猜 / 猜对将获得」确认框 */
@@ -63,8 +71,8 @@ export interface Settings {
   /** 预测逻辑库：因子开关与参数（模拟预测和 AI 共用） */
   logic: LogicConfig;
   tracked: TrackedRoom[];
-  /** 追踪的直播间开播时采集弹幕（研究用，存在本机） */
-  danmuCollect: boolean;
+  /** 追踪的直播间采集弹幕（研究用，存在本机）：关 / 自动（有预言时）/ 手动（开播期间一直采） */
+  danmuMode: DanmuMode;
   /** 场景插件：主播 UID → 插件 id */
   scenes: Record<string, SceneId>;
 }
@@ -92,7 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: { provider: 'openai', baseUrl: '', apiKey: '', model: '' },
   logic: defaultLogic(),
   tracked: [],
-  danmuCollect: false,
+  danmuMode: 'off',
   scenes: {},
 };
 
@@ -128,7 +136,12 @@ export function normalizeSettings(raw: unknown): Settings {
     },
     logic: normalizeLogic(r.logic),
     tracked,
-    danmuCollect: bool(r.danmuCollect, DEFAULT_SETTINGS.danmuCollect),
+    // 旧版本是开关：开着的按「自动」
+    danmuMode: DANMU_MODES.some((m) => m.value === r.danmuMode)
+      ? r.danmuMode!
+      : (r as { danmuCollect?: unknown }).danmuCollect === true
+        ? 'auto'
+        : DEFAULT_SETTINGS.danmuMode,
     scenes: Object.fromEntries(
       Object.entries(r.scenes && typeof r.scenes === 'object' ? r.scenes : {}).filter(
         ([k, v]) => /^\d+$/.test(k) && SCENES.some((x) => x.id === v),

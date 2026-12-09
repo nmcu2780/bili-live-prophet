@@ -236,7 +236,7 @@ const handlers: Record<ToolName, Handler> = {
       first: new Date(s.first).toISOString(),
       last: new Date(s.last).toISOString(),
     }));
-    if (args.room_id === undefined) return { collecting: (await loadSettings()).danmuCollect, rooms: stats };
+    if (args.room_id === undefined) return { mode: (await loadSettings()).danmuMode, rooms: stats };
     const roomId = (await fetchRoomInit(num(args.room_id, 0))).roomId;
     const time = (v: unknown, fallback: number) => {
       const t = typeof v === 'string' ? Date.parse(v) : Number.NaN;

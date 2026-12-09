@@ -1,6 +1,6 @@
 // 后台：弹幕采集（研究用，设置里打开才采）。
 // 追踪的直播间开播期间，把弹幕存进扩展自己的 IndexedDB（量大，不放 chrome.storage，免得拖慢其他数据的读取）。
-// 只在有预言时存：开题前 3 分钟（内存里先留着）到最后一道结算后 5 分钟。
+// 自动模式只在有预言时存：开题前 3 分钟（内存里先留着）到最后一道结算后 5 分钟；手动模式开播期间一直存。
 import { ProphetStatus, type Prophet } from '../domain/types';
 import { DANMU_KEEP_DAYS, DanmuGate, parseDanmu, type DanmuRecord, type DanmuRequest, type DanmuRoomStats, type ParsedDanmu } from '../domain/danmu';
 
@@ -107,10 +107,10 @@ export function danmuProphets(roomId: number, prophets: readonly Prophet[]): voi
   store(gateOf(roomId).observe(active, Date.now()));
 }
 
-/** 弹幕连接收到的一条消息；不是弹幕、或不在采集窗口内时不存 */
-export function collectDanmu(body: unknown, roomId: number, anchorUid: number): void {
+/** 弹幕连接收到的一条消息；不是弹幕时忽略。always（手动模式）一直存，否则只存采集窗口内的 */
+export function collectDanmu(body: unknown, roomId: number, anchorUid: number, always: boolean): void {
   const d = parseDanmu(body, roomId, anchorUid);
-  if (d && gateOf(roomId).offer(d, Date.now())) store([d]);
+  if (d && (always || gateOf(roomId).offer(d, Date.now()))) store([d]);
 }
 
 /** 不再采这个直播间（关掉采集、取消追踪、下播）：丢掉内存里的窗口状态 */

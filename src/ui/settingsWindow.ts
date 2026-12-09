@@ -6,7 +6,7 @@ import type { RoomTrackState } from '../app/storage';
 import type { State, Store } from '../app/store';
 import { DANMU_KEEP_DAYS, type DanmuRequest, type DanmuRoomStats } from '../domain/danmu';
 import { fmtBytes, fmtTime } from '../domain/format';
-import { AI_PROVIDERS, COIN_MODES, SCENES, type AiProvider, type TrackedRoom } from '../domain/settings';
+import { AI_PROVIDERS, COIN_MODES, DANMU_MODES, SCENES, type AiProvider, type TrackedRoom } from '../domain/settings';
 import { showDialog } from './dialog';
 import { el } from './dom';
 import { divider, secTitle } from './stats/widgets';
@@ -242,11 +242,22 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     '直播间追踪',
     tip('收到开播信号后自动记录本场全部预言（含没参与的题）。需要浏览器开着并登录 B 站。'),
   );
-  const danmuRow = switchRow(
+  const danmuBtns = DANMU_MODES.map((m) => {
+    const b = el('button', 'bli-seg-btn', m.label);
+    b.onclick = () => void actions.updateSettings({ danmuMode: m.value });
+    return b;
+  });
+  const danmuSeg = el('div', 'bli-seg');
+  danmuSeg.append(...danmuBtns);
+  const danmuLabel = el('span', 'bli-set-label');
+  danmuLabel.append(
     '采集弹幕（研究用）',
-    `追踪的直播间开了预言时（开题前 3 分钟到最后一道结算后 5 分钟），把弹幕存在本机（只存时间、文字、房管 / 粉丝牌 / 大航海等级，不存用户名和 UID；发送者只留每天换一次的匿名编号），保留 ${DANMU_KEEP_DAYS} 天。攒几天后用来分析哪些弹幕信息和预言结果真的相关。`,
-    () => void actions.updateSettings({ danmuCollect: !store.state.settings.danmuCollect }),
+    tip(
+      `追踪的直播间的弹幕存在本机（只存时间、文字、房管 / 粉丝牌 / 大航海等级，不存用户名和 UID；发送者只留每天换一次的匿名编号），保留 ${DANMU_KEEP_DAYS} 天。「自动」只在有预言时采：开题前 3 分钟到最后一道结算后 5 分钟，不怕忘了关。「手动」开播期间一直采，不用时记得关。`,
+    ),
   );
+  const danmuRow = { row: el('div', 'bli-set-row') };
+  danmuRow.row.append(danmuLabel, danmuSeg);
   const danmuLine = el('div', 'bli-set-hint');
 
   // ---- 场景插件 ----
@@ -364,7 +375,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
       aiTab.sw.classList.toggle('on', s.aiTab);
       confirm.sw.classList.toggle('on', s.skipConfirm);
       historyRow.sw.classList.toggle('on', s.showHistory);
-      danmuRow.sw.classList.toggle('on', s.danmuCollect);
+      DANMU_MODES.forEach((m, i) => danmuBtns[i]?.classList.toggle('active', m.value === s.danmuMode));
       for (const r of sceneRows) r.sw.classList.toggle('on', s.scenes[String(state.anchorId)] === r.id);
       const others = Object.keys(s.scenes).filter((k) => k !== String(state.anchorId)).length;
       sceneHint.textContent = others ? `另有 ${others} 个直播间开着场景插件` : '';
