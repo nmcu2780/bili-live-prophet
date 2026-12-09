@@ -74,3 +74,41 @@ export interface DanmuRoomStats {
   first: number;
   last: number;
 }
+
+/** 预言结算后再采这么久（毫秒）：结算后的反应也有分析价值 */
+export const DANMU_AFTER_MS = 5 * 60_000;
+/** 开题前的弹幕在内存里先留这么久（毫秒），开题时一并存下：分析要看开题前几分钟 */
+export const DANMU_BEFORE_MS = 3 * 60_000;
+
+/**
+ * 一个直播间的弹幕采集窗口：有进行中 / 等待结算的预言时采，最后一道结算后再采 DANMU_AFTER_MS；
+ * 窗口外的弹幕只在内存里留最近 DANMU_BEFORE_MS，开题时补存，其余丢掉。
+ */
+export class DanmuGate<T extends { t: number }> {
+  #until = 0;
+  #active = false;
+  #pre: T[] = [];
+
+  /** 拉到最新预言时调用：active = 有进行中或等待结算的题；返回开题时要补存的开题前弹幕 */
+  observe(active: boolean, now: number): T[] {
+    const opened = active && !this.#active && now >= this.#until;
+    if (active) this.#until = Infinity;
+    else if (this.#active) this.#until = now + DANMU_AFTER_MS;
+    this.#active = active;
+    if (!opened) return [];
+    const pre = this.#pre.filter((d) => d.t >= now - DANMU_BEFORE_MS);
+    this.#pre = [];
+    return pre;
+  }
+
+  /** 收到一条弹幕：在窗口内返回 true（要存）；否则放进开题前缓冲 */
+  offer(d: T, now: number): boolean {
+    if (now < this.#until) return true;
+    this.#pre.push(d);
+    // 按时间裁掉太旧的；偶尔整理一次，避免每条都复制数组
+    if (this.#pre.length > 64 && this.#pre[0]!.t < now - DANMU_BEFORE_MS) {
+      this.#pre = this.#pre.filter((x) => x.t >= now - DANMU_BEFORE_MS);
+    }
+    return false;
+  }
+}

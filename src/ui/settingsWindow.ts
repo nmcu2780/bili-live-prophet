@@ -244,7 +244,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
   );
   const danmuRow = switchRow(
     '采集弹幕（研究用）',
-    `追踪的直播间开播期间，把弹幕存在本机（只存时间、文字、房管 / 粉丝牌 / 大航海等级，不存用户名和 UID；发送者只留每天换一次的匿名编号），保留 ${DANMU_KEEP_DAYS} 天。攒几天后用来分析哪些弹幕信息和预言结果真的相关。`,
+    `追踪的直播间开了预言时（开题前 3 分钟到最后一道结算后 5 分钟），把弹幕存在本机（只存时间、文字、房管 / 粉丝牌 / 大航海等级，不存用户名和 UID；发送者只留每天换一次的匿名编号），保留 ${DANMU_KEEP_DAYS} 天。攒几天后用来分析哪些弹幕信息和预言结果真的相关。`,
     () => void actions.updateSettings({ danmuCollect: !store.state.settings.danmuCollect }),
   );
   const danmuLine = el('div', 'bli-set-hint');

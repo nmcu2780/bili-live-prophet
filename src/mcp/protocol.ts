@@ -134,7 +134,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'get_danmaku',
     description:
-      '扩展采集的弹幕（研究用，用户在设置里打开「采集弹幕」后，追踪的直播间开播期间才会采）。不带 room_id 时只返回每个直播间存了多少条、时间范围。带 room_id 时返回 [start, end) 内的弹幕，按时间升序：时间、文字、kind（0 普通 / 1 节奏风暴 / 2 抽奖等自动弹幕）、emote（表情弹幕）、admin（房管）、medal（本房间粉丝牌等级）、guard（大航海 1 总督 2 提督 3 舰长）、who（发送者按天加盐的哈希，只能区分同一天里是不是同一个人）。用来找哪些弹幕信息和预言结果真的相关，可以对照 get_room_records 的题目时间。',
+      '扩展采集的弹幕（研究用，用户在设置里打开「采集弹幕」后，追踪的直播间有预言时才会采：开题前 3 分钟到最后一道结算后 5 分钟）。不带 room_id 时只返回每个直播间存了多少条、时间范围。带 room_id 时返回 [start, end) 内的弹幕，按时间升序：时间、文字、kind（0 普通 / 1 节奏风暴 / 2 抽奖等自动弹幕）、emote（表情弹幕）、admin（房管）、medal（本房间粉丝牌等级）、guard（大航海 1 总督 2 提督 3 舰长）、who（发送者按天加盐的哈希，只能区分同一天里是不是同一个人）。用来找哪些弹幕信息和预言结果真的相关，可以对照 get_room_records 的题目时间。',
     inputSchema: {
       type: 'object',
       properties: {

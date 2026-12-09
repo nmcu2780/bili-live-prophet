@@ -1,7 +1,8 @@
 // 后台：弹幕采集（研究用，设置里打开才采）。
 // 追踪的直播间开播期间，把弹幕存进扩展自己的 IndexedDB（量大，不放 chrome.storage，免得拖慢其他数据的读取）。
-// 先原样攒几天，再分析哪些弹幕信息和结果真的相关，之后只保留有用的统计。
-import { DANMU_KEEP_DAYS, parseDanmu, type DanmuRecord, type DanmuRequest, type DanmuRoomStats, type ParsedDanmu } from '../domain/danmu';
+// 只在有预言时存：开题前 3 分钟（内存里先留着）到最后一道结算后 5 分钟。
+import { ProphetStatus, type Prophet } from '../domain/types';
+import { DANMU_KEEP_DAYS, DanmuGate, parseDanmu, type DanmuRecord, type DanmuRequest, type DanmuRoomStats, type ParsedDanmu } from '../domain/danmu';
 
 const DB_NAME = 'bli-danmu';
 const STORE = 'danmu';
@@ -86,12 +87,35 @@ async function flush(): Promise<void> {
   await done(tx);
 }
 
-/** 弹幕连接收到的一条消息；不是弹幕时忽略 */
+// 每个直播间的采集窗口：有预言时才存（见 DanmuGate）
+const gates = new Map<number, DanmuGate<ParsedDanmu>>();
+const gateOf = (roomId: number) => {
+  let g = gates.get(roomId);
+  if (!g) gates.set(roomId, (g = new DanmuGate()));
+  return g;
+};
+
+function store(list: readonly ParsedDanmu[]): void {
+  if (!list.length) return;
+  buffer.push(...list);
+  flushTimer ||= setTimeout(() => void flush().catch(() => {}), FLUSH_MS) as unknown as number;
+}
+
+/** 后台拉到某直播间最新预言时调用：有进行中 / 等待结算的题就打开采集窗口 */
+export function danmuProphets(roomId: number, prophets: readonly Prophet[]): void {
+  const active = prophets.some((p) => p.status === ProphetStatus.Ongoing || p.status === ProphetStatus.Pending);
+  store(gateOf(roomId).observe(active, Date.now()));
+}
+
+/** 弹幕连接收到的一条消息；不是弹幕、或不在采集窗口内时不存 */
 export function collectDanmu(body: unknown, roomId: number, anchorUid: number): void {
   const d = parseDanmu(body, roomId, anchorUid);
-  if (!d) return;
-  buffer.push(d);
-  flushTimer ||= setTimeout(() => void flush().catch(() => {}), FLUSH_MS) as unknown as number;
+  if (d && gateOf(roomId).offer(d, Date.now())) store([d]);
+}
+
+/** 不再采这个直播间（关掉采集、取消追踪、下播）：丢掉内存里的窗口状态 */
+export function dropDanmuRoom(roomId: number): void {
+  gates.delete(roomId);
 }
 
 // ---------- 查询与清理 ----------

@@ -16,7 +16,7 @@ import {
 import { pendingStake } from '../domain/balance';
 import { mergeRoomProphets, type RoomProphet } from '../domain/room';
 import type { TrackedRoom } from '../domain/settings';
-import { collectDanmu, pruneDanmu } from './danmu';
+import { collectDanmu, danmuProphets, dropDanmuRoom, pruneDanmu } from './danmu';
 import { decodeFrame, encodePacket, Op } from './danmaku';
 import { MCP_SCAN_ALARM, onMcpAlarm, syncMcp } from './mcp';
 // 「填 API」的模型对话：注册消息与端口监听
@@ -85,6 +85,7 @@ async function recordOnce(c: Conn): Promise<void> {
     await saveRoomProphets(changed);
     void observeProphets(c.room, full);
     void observeScene(c.room, full);
+    if (collect) danmuProphets(c.room.roomId, prophets);
     if (state[c.room.roomId]?.error) setState(c.room.roomId, { error: '' });
   } catch (e) {
     setState(c.room.roomId, { error: `记录失败：${errText(e)}` });
@@ -98,6 +99,7 @@ function setLive(c: Conn, live: boolean): void {
   } else if (!live && c.recorder) {
     clearInterval(c.recorder);
     c.recorder = 0;
+    dropDanmuRoom(c.room.roomId);
     // 下播时再拉一次，拿到最后几题的结算结果
     void recordOnce(c);
   }
@@ -181,11 +183,14 @@ function close(c: Conn): void {
   clearTimeout(c.reconnect);
   c.ws?.close();
   conns.delete(c.room.roomId);
+  dropDanmuRoom(c.room.roomId);
 }
 
 /** 按设置里的追踪列表开关连接；已有的健康连接不动 */
 async function sync(): Promise<void> {
   const { tracked, danmuCollect } = await loadSettings();
+  // 关掉采集时丢掉各直播间的窗口状态，重新打开后由下一次拉预言重建
+  if (collect && !danmuCollect) for (const c of conns.values()) dropDanmuRoom(c.room.roomId);
   collect = danmuCollect;
   const want = new Map(tracked.map((t) => [t.roomId, t]));
   for (const c of [...conns.values()]) if (!want.has(c.room.roomId)) close(c);

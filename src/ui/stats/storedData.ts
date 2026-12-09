@@ -284,7 +284,7 @@ export function createDanmuView(): DataView {
         } catch {
           rooms = [];
         }
-        const intro = el('div', 'bli-set-hint', '设置里打开「采集弹幕」后，追踪的直播间开播期间采到的弹幕（不存用户名和 UID，「约几人」按每天换一次的匿名编号数）。');
+        const intro = el('div', 'bli-set-hint', '设置里打开「采集弹幕」后，追踪的直播间有预言时（开题前 3 分钟到结算后 5 分钟）采到的弹幕（不存用户名和 UID，「约几人」按每天换一次的匿名编号数）。');
         if (!rooms.length) {
           root.replaceChildren(intro, el('div', 'bli-empty', s.settings.danmuCollect ? '还没有采到弹幕：等追踪的直播间开播' : '还没有采集弹幕：在设置 › 直播间追踪里打开「采集弹幕」'));
           return;

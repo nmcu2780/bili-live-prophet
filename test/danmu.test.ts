@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDanmu } from '../src/domain/danmu';
+import { DANMU_AFTER_MS, DANMU_BEFORE_MS, DanmuGate, parseDanmu } from '../src/domain/danmu';
 
 const ROOM = 1000;
 const ANCHOR = 42;
@@ -37,5 +37,37 @@ describe('parseDanmu', () => {
     expect(parseDanmu({ cmd: 'SEND_GIFT', info: [] }, ROOM, ANCHOR)).toBeNull();
     expect(parseDanmu(msg({ text: '' }), ROOM, ANCHOR)).toBeNull();
     expect(parseDanmu(null, ROOM, ANCHOR)).toBeNull();
+  });
+});
+
+describe('DanmuGate：只在有预言时采', () => {
+  const MIN = 60_000;
+  const d = (t: number) => ({ t });
+
+  it('没有预言时不存；开题时补存开题前 3 分钟的弹幕', () => {
+    const g = new DanmuGate<{ t: number }>();
+    expect(g.offer(d(0), 0)).toBe(false);
+    expect(g.offer(d(5 * MIN), 5 * MIN)).toBe(false);
+    expect(g.observe(false, 6 * MIN)).toEqual([]);
+    // 8 分钟开题：只补 5 分钟那条（0 分钟那条超过 3 分钟）
+    expect(g.observe(true, 8 * MIN)).toEqual([d(5 * MIN)]);
+    expect(g.offer(d(9 * MIN), 9 * MIN)).toBe(true);
+  });
+
+  it('最后一道结算后再采 5 分钟，之后停', () => {
+    const g = new DanmuGate<{ t: number }>();
+    g.observe(true, 0);
+    g.observe(false, 10 * MIN);
+    expect(g.offer(d(10 * MIN + DANMU_AFTER_MS - 1), 10 * MIN + DANMU_AFTER_MS - 1)).toBe(true);
+    expect(g.offer(d(10 * MIN + DANMU_AFTER_MS), 10 * MIN + DANMU_AFTER_MS)).toBe(false);
+  });
+
+  it('结算后 5 分钟内又开新题：一直采，不重复补存', () => {
+    const g = new DanmuGate<{ t: number }>();
+    g.observe(true, 0);
+    g.observe(false, MIN);
+    expect(g.observe(true, 2 * MIN)).toEqual([]);
+    g.observe(true, 2 * MIN + DANMU_AFTER_MS + DANMU_BEFORE_MS);
+    expect(g.offer(d(20 * MIN), 20 * MIN)).toBe(true);
   });
 });
