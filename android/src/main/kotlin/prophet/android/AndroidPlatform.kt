@@ -58,6 +58,7 @@ class AndroidPlatform(private val context: Context, private val prefs: Prefs) : 
         }
     }
 
+    override val shareTarget get() = true
     override val tracksInBackground get() = true
     override fun trackingChanged() = OverlayService.start(context)
 

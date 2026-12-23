@@ -76,6 +76,8 @@ import prophet.core.pvzLevelUrl
 
 /** 预言页要用的动作；测试和预览可以传空实现 */
 interface ProphetActions {
+    /** 见 [Platform.shareTarget] */
+    val shareTarget: Boolean
     fun refresh()
 
     /** 成功返回 true */
@@ -96,6 +98,7 @@ fun actionsOf(graph: Graph) = object : ProphetActions {
         graph.scope.launch { block() }
     }
 
+    override val shareTarget get() = graph.platform.shareTarget
     override fun refresh() = engine.refresh()
 
     // 面板关掉也要把下注做完
@@ -229,7 +232,10 @@ private fun RoomSwitcher(settings: Settings, actions: ProphetActions, onDone: ()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             settings.tracked.forEach { r -> AssistChip({ open("${r.roomId}") }, { Text(r.anchorName.ifEmpty { "${r.roomId}" }) }) }
         }
-        Hint("也可以在 B 站 App 的直播间点「分享」，选「切到这个直播间的预言」。")
+        Hint(
+            if (actions.shareTarget) "也可以在 B 站 App 的直播间点「分享」，选「切到这个直播间的预言」。"
+            else "可以在 B 站 App 的直播间点「分享」，复制链接后粘贴到这里。",
+        )
     }
 }
 

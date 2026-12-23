@@ -13,6 +13,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: 直播预言
+        # 选文件等系统界面跟着显示中文
+        CFBundleDevelopmentRegion: zh-Hans
         CFBundleShortVersionString: "2.0.0"
         CFBundleVersion: "20000"
         UILaunchScreen: {}

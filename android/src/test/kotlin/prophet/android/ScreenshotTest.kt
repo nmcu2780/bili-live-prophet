@@ -102,6 +102,7 @@ class ScreenshotTest {
     private val settings = Settings(room = room, tracked = listOf(room, Room(10002, 8, "另一个主播")), pvzAnchors = setOf(7))
 
     private val actions = object : ProphetActions {
+        override val shareTarget = true
         override fun refresh() = Unit
         override suspend fun join(q: Question, side: Int) = true.also { joined += q.id to side }
         override suspend fun openRoom(input: String) = "没认出直播间：请填房间号或直播间链接"

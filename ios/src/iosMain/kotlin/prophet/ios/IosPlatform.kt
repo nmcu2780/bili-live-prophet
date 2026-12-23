@@ -48,6 +48,7 @@ class IosPlatform : Platform {
     override fun colors(dark: Boolean): ColorScheme? = null
 
     override val overlay: Overlay? = null
+    override val shareTarget get() = false
     override val tracksInBackground get() = false
 
     /** 打开着就一直在记，不用另外启动什么 */

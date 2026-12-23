@@ -33,7 +33,10 @@ import platform.UIKit.UIViewController
 import prophet.db.ProphetDb
 import prophet.ui.DbRepository
 import prophet.ui.Graph
+import prophet.ui.LoginPane
+import prophet.ui.MainFrame
 import prophet.ui.MainScreen
+import prophet.ui.OfficialPane
 import prophet.ui.Page
 import prophet.ui.ProphetTheme
 
@@ -73,8 +76,8 @@ private val graph by lazy {
 @Suppress("FunctionName", "unused")
 fun MainViewController(): UIViewController = ComposeUIViewController {
     // 启动参数 -page Board 直接打开某一页，云端截图用
-    val first = remember { Page.entries.find { it.name == NSUserDefaults.standardUserDefaults.stringForKey("page") } }
-    var page by remember { mutableStateOf(first ?: Page.Prophet) }
+    val first = remember { NSUserDefaults.standardUserDefaults.stringForKey("page") }
+    var page by remember { mutableStateOf(Page.entries.find { it.name == first } ?: Page.Prophet) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         graph.ready.join()
@@ -88,5 +91,11 @@ fun MainViewController(): UIViewController = ComposeUIViewController {
             }
         }
     }
-    ProphetTheme(dynamic = graph.platform.colors(isSystemInDarkTheme())) { MainScreen(graph, page) { page = it } }
+    ProphetTheme(dynamic = graph.platform.colors(isSystemInDarkTheme())) {
+        when (first) {
+            "Login" -> MainFrame(page, showBar = false, {}) { LoginPane(graph) {} }
+            "Official" -> MainFrame(Page.Market, showBar = true, {}) { OfficialPane(graph) {} }
+            else -> MainScreen(graph, page) { page = it }
+        }
+    }
 }

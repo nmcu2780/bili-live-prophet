@@ -41,7 +41,7 @@ jobs:
           xcrun simctl boot "$id" && xcrun simctl bootstatus "$id"
           xcrun simctl install "$id" ios/build/dd/Build/Products/Debug-iphonesimulator/Prophet.app
           mkdir -p shots
-          for page in Prophet Board Market Settings; do
+          for page in Prophet Board Market Settings Login Official; do
             xcrun simctl launch --terminate-running-process "$id" io.github.nmcu2780.prophet -page $page
             sleep 12
             xcrun simctl io "$id" screenshot shots/$page.png

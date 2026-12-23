@@ -238,7 +238,7 @@ private fun MarketQuestion(q: Question, mode: CoinMode, now: Long) {
 private data class PlazaQuery(val tag: Int, val state: PlazaState, val order: PlazaOrder, val topic: PlazaTopic?)
 
 @Composable
-private fun OfficialPane(graph: Graph, onLeave: () -> Unit) {
+internal fun OfficialPane(graph: Graph, onLeave: () -> Unit) {
     val plaza = graph.plaza
     val scope = rememberCoroutineScope()
     var tags by remember { mutableStateOf(listOf(PlazaTag(0, "全部"))) }

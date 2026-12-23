@@ -36,6 +36,9 @@ interface Platform {
     /** 不能在别的 App 上面显示内容的系统为 null */
     val overlay: Overlay?
 
+    /** 能从 B 站 App 的「分享」里直接切换直播间 */
+    val shareTarget: Boolean
+
     /** 切到后台后还能继续记录追踪的直播间 */
     val tracksInBackground: Boolean
 
