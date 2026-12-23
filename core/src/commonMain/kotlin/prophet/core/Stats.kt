@@ -18,6 +18,16 @@ data class Summary(
     /** 赢的注一共赚了多少、输的注一共亏了多少（都是正数） */
     val won: Int = 0,
     val lost: Int = 0,
+    /** 参与且已开奖的题一共花了多少门票 */
+    val staked: Int = 0,
+    /** 单独一注最多赚、最多亏多少；没有盈亏为 0 */
+    val best: Int = 0,
+    val worst: Int = 0,
+    /** 分得出人多人少、已开奖的题；其中人多的一边赢的 */
+    val sided: Int = 0,
+    val hotWins: Int = 0,
+    /** 平均每题多少人投注；不知道为 null */
+    val people: Int? = null,
 ) {
     val rate get() = pct(wins, played)
 

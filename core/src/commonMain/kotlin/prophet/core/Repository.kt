@@ -3,7 +3,13 @@ package prophet.core
 import kotlinx.coroutines.flow.StateFlow
 
 /** 按我的结果筛选 */
-enum class Outcome(val label: String) { All("全部"), Win("仅盈利"), Loss("仅亏损"), Skipped("未参与") }
+enum class Outcome(val label: String) { All("全部"), Joined("已参与"), Win("仅盈利"), Loss("仅亏损"), Skipped("未参与") }
+
+/** 按题目的进度筛选 */
+enum class Phase(val label: String) { All("全部"), Running("没开奖"), Settled("已开奖"), Cancelled("已取消") }
+
+/** 按哪边赢筛选；人多人少看封盘时的投注 */
+enum class Winner(val label: String) { All("全部"), Left("左边赢"), Right("右边赢"), Hot("人多的赢"), Cold("人少的赢") }
 
 /** 题目筛选；时间是 [from, to)，单位秒 */
 data class QuestionFilter(
@@ -12,7 +18,39 @@ data class QuestionFilter(
     val from: Long = 0,
     val to: Long = Long.MAX_VALUE,
     val outcome: Outcome = Outcome.All,
-)
+    /** 题目里有这些字，不分大小写 */
+    val keyword: String = "",
+    val phase: Phase = Phase.All,
+    val winner: Winner = Winner.All,
+    /** null 是不限 */
+    val ticket: Int? = null,
+) {
+    /** 官方市场的题没有主播和门票，限定了就不算符合 */
+    fun matches(p: Predict): Boolean {
+        val answer = p.options.indexOfFirst { it.answer }
+        val top = p.options.mapNotNull { it.percent }.maxOrNull()
+        val hot = answer >= 0 && top != null && p.options[answer].percent == top
+        return anchorName == null && ticket == null && p.time in from..<to && p.title.contains(keyword.trim(), ignoreCase = true) &&
+            when (outcome) {
+                Outcome.All, Outcome.Joined -> true
+                Outcome.Win -> (p.profit ?: 0.0) > 0
+                Outcome.Loss -> (p.profit ?: 0.0) < 0
+                // 收集的都是参与过的
+                Outcome.Skipped -> false
+            } && when (phase) {
+                Phase.All -> true
+                Phase.Running -> !p.status.final
+                Phase.Settled -> p.status == Status.Settled
+                Phase.Cancelled -> p.status == Status.Cancelled
+            } && when (winner) {
+                Winner.All -> true
+                Winner.Left -> answer == 0
+                Winner.Right -> answer == 1
+                Winner.Hot -> hot
+                Winner.Cold -> answer >= 0 && top != null && !hot
+            }
+    }
+}
 
 data class AnchorCount(val name: String, val count: Int)
 
@@ -30,6 +68,8 @@ interface Repository {
     suspend fun upsert(account: Long, questions: List<Question>, nowSec: Long)
     suspend fun questions(account: Long, filter: QuestionFilter, limit: Int, offset: Int = 0): List<Question>
     suspend fun summary(account: Long, filter: QuestionFilter): Summary
+    /** 出现过的门票，从小到大 */
+    suspend fun tickets(): List<Int>
     suspend fun anchors(account: Long, mineOnly: Boolean): List<AnchorCount>
 
     /** 有记录的日子里最早的一刻（秒），没有记录为 null */
@@ -56,7 +96,7 @@ interface Repository {
     /** 我参与过的官方市场题 */
     suspend fun savePredicts(account: Long, list: List<Predict>)
 
-    /** 只看 [QuestionFilter] 的时间和结果；都是参与过的，所以「未参与」一定是空的。新的在前 */
+    /** 新的在前 */
     suspend fun predicts(account: Long, filter: QuestionFilter): List<Predict>
 
     suspend fun pvzCurrent(anchorId: Long): PvzCurrent?

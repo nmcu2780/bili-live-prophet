@@ -52,6 +52,7 @@ import prophet.ui.SettingsUi
 import prophet.ui.TotalData
 import prophet.core.AnchorCount
 import prophet.core.Outcome
+import prophet.core.Winner
 import prophet.core.Predict
 import prophet.core.PredictBet
 import prophet.core.PredictOption
@@ -196,7 +197,8 @@ class ScreenshotTest {
             FormRow.Plaza(Predict(1, "哪支队伍能取胜？", listOf(PredictOption("甲队", 64, true), PredictOption("乙队", 36)), Status.Settled, "863.4万", now - 90000, listOf(PredictBet("甲队", 45.5)), 45.5)),
             FormRow.Plaza(Predict(2, "谁能拿到年度第一？", listOf(PredictOption("选手一", 52), PredictOption("选手二", 30), PredictOption("其他", 18)), Status.Open, "221.8万", now + 90000, listOf(PredictBet("其他", null)))),
         ),
-        Summary(4, 2, 1, 2, 2, 33), 2,
+        Summary(4, 2, 1, 2, 2, 33, 43, 10, 150, 43, -10, 2, 1, 435),
+        listOf(Predict(1, "", emptyList(), Status.Settled, "", 0, profit = 45.5), Predict(2, "", emptyList(), Status.Open, "", 0)),
     ) {}
 
     private val plaza = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))
@@ -209,12 +211,12 @@ class ScreenshotTest {
             TotalContent(
                 TotalData(balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32)),
                 ChartRange.Week, {}, listOf(AnchorCount("示例主播", 320), AnchorCount("另一个主播", 96)), "示例主播", onRoom,
-                Summary(320, 300, 140, 68, 41, 612), plaza, {},
+                Summary(320, 300, 140, 68, 41, 612, 900, 288, 1700, 96, -50, 298, 253, 1240), plaza, {},
                 filter, {
                     filter = it
                     onFilter(it)
                 },
-                form, CoinMode.People, { _, side -> side * 7 }, track = { Text("直播中 · 记录中") }, detail = { Text("详情${it.id}") },
+                listOf(10, 11, 50), form, CoinMode.People, { _, side -> side * 7 }, track = { Text("直播中 · 记录中") }, detail = { Text("详情${it.id}") },
             )
         }
     }
@@ -258,6 +260,20 @@ class ScreenshotTest {
         assertEquals(FormFilter(plazaOnly = true), filter)
         click("仅亏损")
         assertEquals(FormFilter(plazaOnly = true, outcome = Outcome.Loss), filter)
+
+        click("更多筛选")
+        // 第一个是直播间统计里的字
+        click("人多的赢", index = 1)
+        assertEquals(FormFilter(plazaOnly = true, outcome = Outcome.Loss, winner = Winner.Hot), filter)
+        // 官方市场没有门票
+        compose.onNodeWithText("门票").assertDoesNotExist()
+        click("清除筛选")
+        assertEquals(FormFilter(), filter)
+        click("50")
+        assertEquals(FormFilter(ticket = 50), filter)
+        shot("board-filters")
+        click("清除筛选")
+        click("收起筛选")
 
         // 没参与的题也有两边的盈利
         compose.onAllNodesWithText("+7").onFirst().assertExists()

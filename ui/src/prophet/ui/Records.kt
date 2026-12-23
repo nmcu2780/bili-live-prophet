@@ -34,7 +34,7 @@ private class Side(val name: String, val gain: String?, val answer: Boolean, val
 /** win：我赚了还是亏了，决定描边颜色；没参与或没结果为 null */
 @Composable
 private fun RecordFrame(
-    source: String, time: Long, title: String, sides: List<Side>, win: Boolean?, result: @Composable () -> Unit, onClick: (() -> Unit)?,
+    source: String, time: Long, title: String, note: String, sides: List<Side>, win: Boolean?, result: @Composable () -> Unit, onClick: (() -> Unit)?,
     more: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalMeaning.current
@@ -48,7 +48,10 @@ private fun RecordFrame(
                 Hint(fmtShort(time))
                 result()
             }
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                if (note.isNotEmpty()) Hint(note)
+            }
             // 两个选项左右并排，更多选项两个一行
             sides.withIndex().chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { (i, s) -> SideBox(s, i + 1, Modifier.weight(1f)) } }
@@ -72,7 +75,7 @@ private fun SideBox(s: Side, n: Int, modifier: Modifier) {
 
 @Composable
 fun LiveRecord(q: Question, mode: CoinMode, gainOf: (Question, Int) -> Int) = RecordFrame(
-    q.anchorName.ifEmpty { "未知主播" }, q.time, q.title.ifEmpty { "预言" },
+    q.anchorName.ifEmpty { "未知主播" }, q.time, q.title.ifEmpty { "预言" }, "门票 ${q.ticket}",
     q.options.mapIndexed { i, name ->
         // 没人选的一边算不出来
         val gain = if ((q.counts?.getOrNull(i) ?: 0) > 0) "+${gainOf(q, i + 1)}" else null
@@ -90,31 +93,20 @@ fun LiveRecord(q: Question, mode: CoinMode, gainOf: (Question, Int) -> Int) = Re
     },
     onClick = null,
 ) {
-    Hint("门票 ${q.ticket}，猜对赚的硬币" + if (q.status == Status.Settled && q.correct == 0) "；答案未公布" else "")
     QuestionStake(q, mode)
 }
 
-/** 点开是详情和投注 */
+/** 盈利按每投 100 币大约净赚多少算；点开是详情和投注 */
 @Composable
 fun PredictRecord(p: Predict, open: Boolean, onClick: () -> Unit, detail: @Composable () -> Unit) = RecordFrame(
-    "官方市场", p.time, p.title,
-    p.options.map { o -> Side(o.name, o.gainPer100?.let { "约 +$it" }, o.answer, p.bets.any { it.name == o.name }) },
+    "官方市场", p.time, p.title, if (p.pool.isEmpty()) "" else "奖池 ${p.pool}",
+    p.options.map { o -> Side(o.name, o.gainPer100?.let { "百币约 +$it" }, o.answer, p.bets.any { it.name == o.name }) },
     p.profit?.takeIf { it != 0.0 }?.let { it > 0 },
     result = {
         val profit = p.profit
-        if (p.bets.isNotEmpty() && profit != null) Signed(profit) else Hint(if (p.status != Status.Settled) p.status.label else "未参与")
+        if (p.bets.isNotEmpty() && profit != null) Signed(profit) else Hint(if (p.status == Status.Closed) "等待开奖" else p.status.label)
     },
     onClick = onClick,
 ) {
-    Hint(
-        listOfNotNull(
-            "每投 100 币，猜对大约净赚".takeIf { p.options.any { it.percent != null } }, "奖池 ${p.pool}".takeIf { p.pool.isNotEmpty() },
-            when {
-                p.bets.isNotEmpty() && p.profit == null -> "我参与了，开奖后结算"
-                p.status == Status.Settled -> "已开奖"
-                else -> "${fmtShort(p.time)} 封盘"
-            },
-        ).joinToString(" · "),
-    )
     AnimatedVisibility(open) { detail() }
 }

@@ -95,6 +95,7 @@ SELECT q.*, b.mine, b.gain FROM question q
 LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
 WHERE q.id = :id;
 
+-- counts 是「[左,右]」，人数直接从文字里取：旧系统的 SQLite 没有 JSON 函数
 questions:
 SELECT q.*, b.mine, b.gain FROM question q
 LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
@@ -102,9 +103,19 @@ WHERE q.time >= :from AND q.time < :to
   AND (:anchor IS NULL OR q.anchor_name = :anchor)
   AND (:mineOnly = 0 OR b.mine > 0)
   AND CASE :result
-    WHEN 1 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
-    WHEN 2 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
-    WHEN 3 THEN b.mine IS NULL OR b.mine = 0
+    WHEN 1 THEN b.mine > 0
+    WHEN 2 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
+    WHEN 3 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
+    WHEN 4 THEN b.mine IS NULL OR b.mine = 0
+    ELSE 1 END
+  AND (:keyword = '' OR instr(lower(q.title), lower(:keyword)) > 0)
+  AND (:ticket IS NULL OR q.ticket = :ticket)
+  AND CASE :phase WHEN 1 THEN q.status < 3 WHEN 2 THEN q.status = 3 AND q.correct > 0 WHEN 3 THEN q.status = 4 ELSE 1 END
+  AND CASE :winner
+    WHEN 1 THEN q.status = 3 AND q.correct = 1
+    WHEN 2 THEN q.status = 3 AND q.correct = 2
+    WHEN 3 THEN q.status = 3 AND q.correct > 0 AND (CAST(substr(q.counts, 2) AS INTEGER) > CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)) = (q.correct = 1) AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)
+    WHEN 4 THEN q.status = 3 AND q.correct > 0 AND (CAST(substr(q.counts, 2) AS INTEGER) > CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)) <> (q.correct = 1) AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)
     ELSE 1 END
 ORDER BY q.time DESC, q.id DESC
 LIMIT :limit OFFSET :offset;
@@ -119,6 +130,12 @@ SELECT
   SUM(CASE WHEN q.status = 3 THEN b.gain ELSE 0 END) AS gain,
   SUM(CASE WHEN q.status = 3 AND b.gain > 0 THEN b.gain ELSE 0 END) AS won,
   SUM(CASE WHEN q.status = 3 AND b.gain < 0 THEN -b.gain ELSE 0 END) AS lost,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 AND b.mine > 0 THEN q.ticket ELSE 0 END) AS staked,
+  MAX(CASE WHEN q.status = 3 THEN b.gain END) AS best,
+  MIN(CASE WHEN q.status = 3 THEN b.gain END) AS worst,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER) THEN 1 ELSE 0 END) AS sided,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 AND (CAST(substr(q.counts, 2) AS INTEGER) > CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)) = (q.correct = 1) AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER) THEN 1 ELSE 0 END) AS hot_wins,
+  AVG(CASE WHEN CAST(substr(q.counts, 2) AS INTEGER) + CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER) > 0 THEN CAST(substr(q.counts, 2) AS INTEGER) + CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER) END) AS people,
   MIN(q.time) AS first_time
 FROM question q
 LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
@@ -126,10 +143,23 @@ WHERE q.time >= :from AND q.time < :to
   AND (:anchor IS NULL OR q.anchor_name = :anchor)
   AND (:mineOnly = 0 OR b.mine > 0)
   AND CASE :result
-    WHEN 1 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
-    WHEN 2 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
-    WHEN 3 THEN b.mine IS NULL OR b.mine = 0
+    WHEN 1 THEN b.mine > 0
+    WHEN 2 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
+    WHEN 3 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
+    WHEN 4 THEN b.mine IS NULL OR b.mine = 0
+    ELSE 1 END
+  AND (:keyword = '' OR instr(lower(q.title), lower(:keyword)) > 0)
+  AND (:ticket IS NULL OR q.ticket = :ticket)
+  AND CASE :phase WHEN 1 THEN q.status < 3 WHEN 2 THEN q.status = 3 AND q.correct > 0 WHEN 3 THEN q.status = 4 ELSE 1 END
+  AND CASE :winner
+    WHEN 1 THEN q.status = 3 AND q.correct = 1
+    WHEN 2 THEN q.status = 3 AND q.correct = 2
+    WHEN 3 THEN q.status = 3 AND q.correct > 0 AND (CAST(substr(q.counts, 2) AS INTEGER) > CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)) = (q.correct = 1) AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)
+    WHEN 4 THEN q.status = 3 AND q.correct > 0 AND (CAST(substr(q.counts, 2) AS INTEGER) > CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)) <> (q.correct = 1) AND CAST(substr(q.counts, 2) AS INTEGER) <> CAST(substr(q.counts, instr(q.counts, ',') + 1) AS INTEGER)
     ELSE 1 END;
+
+tickets:
+SELECT DISTINCT ticket FROM question WHERE ticket > 0 ORDER BY ticket;
 
 anchors:
 SELECT q.anchor_name, COUNT(*) AS count, MAX(q.time) AS last FROM question q
@@ -226,8 +256,7 @@ SELECT * FROM predict_bet WHERE account = ? AND predict_id = ?;
 predicts:
 SELECT p.*, b.bets, b.profit FROM predict_bet b
 JOIN predict p ON p.id = b.predict_id
-WHERE b.account = :account AND p.time >= :from AND p.time < :to
-  AND CASE :result WHEN 1 THEN b.profit > 0 WHEN 2 THEN b.profit < 0 WHEN 3 THEN 0 ELSE 1 END
+WHERE b.account = ?
 ORDER BY p.time DESC, p.id DESC;
 
 clearPredicts:

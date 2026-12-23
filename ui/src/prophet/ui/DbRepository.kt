@@ -1,5 +1,6 @@
 package prophet.ui
 
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,22 +115,33 @@ class DbRepository(
 
     override suspend fun questions(account: Long, filter: QuestionFilter, limit: Int, offset: Int) = read {
         sql.questions(
-            account, filter.from, filter.to, filter.anchorName, if (filter.mineOnly) 1 else 0, filter.outcome.ordinal.toLong(), limit.toLong(), offset.toLong(), ::toQuestion,
+            account = account, from = filter.from, to = filter.to, anchor = filter.anchorName, mineOnly = if (filter.mineOnly) 1 else 0,
+            result = filter.outcome.ordinal.toLong(), keyword = filter.keyword.trim(), ticket = filter.ticket?.toLong(),
+            phase = filter.phase.ordinal.toLong(), winner = filter.winner.ordinal.toLong(),
+            limit = limit.toLong(), offset = offset.toLong(), mapper = ::toQuestion,
         ).executeAsList()
     }
 
     private fun summaryRow(account: Long, f: QuestionFilter) =
-        sql.summary(account, f.from, f.to, f.anchorName, if (f.mineOnly) 1 else 0, f.outcome.ordinal.toLong()).executeAsOne()
+        sql.summary(
+            account = account, from = f.from, to = f.to, anchor = f.anchorName, mineOnly = if (f.mineOnly) 1 else 0,
+            result = f.outcome.ordinal.toLong(), keyword = f.keyword.trim(), ticket = f.ticket?.toLong(),
+            phase = f.phase.ordinal.toLong(), winner = f.winner.ordinal.toLong(),
+        ).executeAsOne()
 
     override suspend fun summary(account: Long, filter: QuestionFilter) = read {
         val r = summaryRow(account, filter)
         Summary(
             r.total.toInt(), r.decided?.toInt() ?: 0, r.first_wins?.toInt() ?: 0, r.played?.toInt() ?: 0, r.wins?.toInt() ?: 0,
             r.gain?.toInt() ?: 0, r.won?.toInt() ?: 0, r.lost?.toInt() ?: 0,
+            r.staked?.toInt() ?: 0, r.best?.toInt()?.coerceAtLeast(0) ?: 0, r.worst?.toInt()?.coerceAtMost(0) ?: 0,
+            r.sided?.toInt() ?: 0, r.hot_wins?.toInt() ?: 0, r.people?.roundToInt(),
         )
     }
 
     override suspend fun firstTime(account: Long, filter: QuestionFilter) = read { summaryRow(account, filter).first_time }
+
+    override suspend fun tickets() = read { sql.tickets().executeAsList().map { it.toInt() } }
 
     override suspend fun anchors(account: Long, mineOnly: Boolean) = read {
         sql.anchors(account, if (mineOnly) 1 else 0) { name, count, _ -> AnchorCount(name, count.toInt()) }.executeAsList()
@@ -200,9 +212,9 @@ class DbRepository(
     }
 
     override suspend fun predicts(account: Long, filter: QuestionFilter) = read {
-        sql.predicts(account, filter.from, filter.to, filter.outcome.ordinal.toLong()) { id, title, options, status, pool, time, bets, profit ->
+        sql.predicts(account) { id, title, options, status, pool, time, bets, profit ->
             Predict(id, title, json.decodeFromString(options), Status.of(status.toInt()), pool, time, json.decodeFromString(bets), profit)
-        }.executeAsList()
+        }.executeAsList().filter(filter::matches)
     }
 
     // ---------- PvZ ----------
