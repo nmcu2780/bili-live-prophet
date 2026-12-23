@@ -73,6 +73,15 @@ export function winGain(ticket: number, countA: number, countB: number, side: 1 
   return Math.floor((ticket * other) / (own + 1) + 1e-9);
 }
 
+/**
+ * 封盘后（人数不再变）押 side 猜对得多少：门票 × 对面人数 ÷ 己方人数，向下取整；没人押这边时为 0。
+ * 用 459 注真实赢单核对过，全部一致。
+ */
+export function closedGain(ticket: number, countA: number, countB: number, side: 1 | 2): number {
+  const [own, other] = side === 1 ? [countA, countB] : [countB, countA];
+  return own ? Math.floor((ticket * other) / own + 1e-9) : 0;
+}
+
 export interface PlayerTitle {
   title: string;
   comment: string;

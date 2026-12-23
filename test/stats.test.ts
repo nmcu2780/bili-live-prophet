@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calcTitle, groupByAnchor, groupWinRate, isToday, odds } from '../src/domain/stats';
+import { calcTitle, closedGain, groupByAnchor, groupWinRate, isToday, odds } from '../src/domain/stats';
 import type { Answer, HistoryRecord } from '../src/domain/types';
 
 const now = new Date(2026, 10, 28, 12, 0, 0);
@@ -61,6 +61,17 @@ describe('odds', () => {
   it('对方人数 / (己方人数 + 1)', () => {
     expect(odds(3, 8)).toEqual({ multA: 2, multB: 3 / 9 });
     expect(odds(0, 0)).toEqual({ multA: 0, multB: 0 });
+  });
+});
+
+describe('closedGain', () => {
+  it('封盘后按己方人数分，向下取整；没人押时为 0', () => {
+    // 真实赢单：[门票, 己方, 对面, 收益]
+    for (const [t, own, other, gain] of [[50, 80, 270, 168], [50, 254, 254, 50], [50, 53, 378, 356], [10, 265, 99, 3]] as const) {
+      expect(closedGain(t, own, other, 1)).toBe(gain);
+      expect(closedGain(t, other, own, 2)).toBe(gain);
+    }
+    expect(closedGain(10, 0, 5, 1)).toBe(0);
   });
 });
 

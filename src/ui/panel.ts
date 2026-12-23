@@ -38,20 +38,20 @@ function prophetNodes(state: State): HTMLElement[] {
     aiPicks.set(b.id, { ai: { side: b.side, real: b.real, ...(b.gain !== undefined ? { gain: b.gain } : {}) } });
   }
   const unsettled = state.prophets.filter((p) => !done(p));
-  // 上一轮已结算、我或 AI 参与过的预言（新一轮开启后由接口移除）
-  const lastSettled = state.prophets.filter(
-    (p) => p.status === ProphetStatus.Settled && (p.myAnswer > 0 || !!aiPicks.get(p.id)?.ai.side),
-  );
+  const settledList = state.settings.showAll
+    ? allDone(state)
+    : // 上一轮已结算、我或 AI 参与过的预言（新一轮开启后由接口移除）
+      state.prophets.filter((p) => p.status === ProphetStatus.Settled && (p.myAnswer > 0 || !!aiPicks.get(p.id)?.ai.side));
   if (!unsettled.length) nodes.push(el('div', 'bli-empty', '当前主播暂无进行中的预言'));
   // 已结算预言的收益来自历史记录
   const gains = new Map(state.history.map((h) => [h.id, h.coinChange]));
   const mode = state.settings.coinMode;
   nodes.push(
     ...unsettled.map((p) => renderProphetCard(p, mode, aiPicks.get(p.id))),
-    ...lastSettled.map((p) => renderProphetCard(p, mode, { gain: gains.get(p.id), ...aiPicks.get(p.id) })),
+    ...settledList.map((p) => renderProphetCard(p, mode, { gain: gains.get(p.id), ...aiPicks.get(p.id) })),
   );
   if (state.settings.showHistory) {
-    const shown = new Set(state.prophets.map((p) => p.id));
+    const shown = new Set([...unsettled, ...settledList].map((p) => p.id));
     const past = state.history.filter((h) => !shown.has(h.id)).slice(0, HISTORY_LIMIT);
     nodes.push(el('div', 'bli-sec-title', '预言历史'));
     if (!past.length) nodes.push(el('div', 'bli-empty', '还没有预言历史'));
@@ -67,6 +67,23 @@ function prophetNodes(state: State): HTMLElement[] {
     }
   }
   return nodes;
+}
+
+/** 「显示全部预言」往前列多久（秒） */
+const ALL_WINDOW = 12 * 3600;
+
+/** 当前直播间已结束的全部预言，新的在前。我参与过的题结算后会从接口的列表里消失，从我的历史里补 */
+function allDone(state: State): Prophet[] {
+  const from = Date.now() / 1000 - ALL_WINDOW;
+  const byId = new Map<string, Prophet>();
+  for (const h of state.history) {
+    if (h.anchorName === state.anchorName && h.publishTime >= from) byId.set(h.id, historyProphet(h));
+  }
+  for (const p of state.prophets) byId.set(p.id, p);
+  const time = (p: Prophet) => p.publishTime || p.pushTime;
+  return [...byId.values()]
+    .filter((p) => p.status === ProphetStatus.Settled || p.status === ProphetStatus.Cancelled)
+    .sort((a, b) => time(b) - time(a));
 }
 
 /** 主面板里最多显示的历史条数 */
@@ -167,6 +184,8 @@ export function createPanel(store: Store, actions: Actions): Panel {
       state.history !== prev?.history ||
       state.settings.coinMode !== prev?.settings.coinMode ||
       state.settings.showHistory !== prev?.settings.showHistory ||
+      state.settings.showAll !== prev?.settings.showAll ||
+      state.anchorName !== prev?.anchorName ||
       state.paper !== prev?.paper
     ) {
       list.replaceChildren(...prophetNodes(state));

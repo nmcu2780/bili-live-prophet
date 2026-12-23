@@ -76,6 +76,11 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     '打开后点「能 / 不能」直接下注，不再弹出「我猜 / 猜对将获得」确认框。小心误点。',
     () => void actions.updateSettings({ skipConfirm: !store.state.settings.skipConfirm }),
   );
+  const allRow = switchRow(
+    '显示全部预言',
+    '主面板列出当前直播间最近 12 小时的全部预言，包括已结束和没参与的。关掉时只列进行中的，和刚结算、我或 AI 参与过的。',
+    () => void actions.updateSettings({ showAll: !store.state.settings.showAll }),
+  );
   const historyRow = switchRow(
     '显示预言历史',
     '在主面板当前预言下面列出我参与过的预言（最近 100 条），带主播、时间和盈亏。',
@@ -277,6 +282,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     secTitle('通用设置'),
     modeRow,
     confirm.row,
+    allRow.row,
     historyRow.row,
     divider(),
     secTitle('AI 接入'),
@@ -374,6 +380,7 @@ export function createSettingsWindow(store: Store, actions: Actions): SettingsWi
     if (!wasVisible || s !== prev.settings || state.mcpState !== prev.mcpState) {
       aiTab.sw.classList.toggle('on', s.aiTab);
       confirm.sw.classList.toggle('on', s.skipConfirm);
+      allRow.sw.classList.toggle('on', s.showAll);
       historyRow.sw.classList.toggle('on', s.showHistory);
       DANMU_MODES.forEach((m, i) => danmuBtns[i]?.classList.toggle('active', m.value === s.danmuMode));
       for (const r of sceneRows) r.sw.classList.toggle('on', s.scenes[String(state.anchorId)] === r.id);

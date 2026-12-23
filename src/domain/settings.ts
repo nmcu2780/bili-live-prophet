@@ -55,6 +55,8 @@ export interface Settings {
   skipConfirm: boolean;
   /** 主面板在当前预言下面显示我的预言历史（最多 100 条） */
   showHistory: boolean;
+  /** 主面板列出当前直播间的全部预言，包括已结束和没参与的 */
+  showAll: boolean;
   /** 允许本机 harness 通过 MCP 桥接程序连接扩展 */
   mcpEnabled: boolean;
   /** 允许 AI（MCP 或接入的模型）下注；关闭时 AI 只能读数据 */
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coinMode: 'people',
   skipConfirm: false,
   showHistory: false,
+  showAll: false,
   mcpEnabled: false,
   allowBet: false,
   allowPaperBet: false,
@@ -122,6 +125,7 @@ export function normalizeSettings(raw: unknown): Settings {
     coinMode,
     skipConfirm: bool(r.skipConfirm, DEFAULT_SETTINGS.skipConfirm),
     showHistory: bool(r.showHistory, DEFAULT_SETTINGS.showHistory),
+    showAll: bool(r.showAll, DEFAULT_SETTINGS.showAll),
     mcpEnabled: bool(r.mcpEnabled, DEFAULT_SETTINGS.mcpEnabled),
     allowBet: bool(r.allowBet, DEFAULT_SETTINGS.allowBet),
     allowPaperBet: bool(r.allowPaperBet, DEFAULT_SETTINGS.allowPaperBet),

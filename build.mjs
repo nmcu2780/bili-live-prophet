@@ -2,10 +2,12 @@
 //   node build.mjs            -> dist/（开发用，--watch 监听）
 //   node build.mjs --stable   -> 测试/（稳定版，给浏览器手动测试）
 import { build, context } from 'esbuild';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, realpath, rm } from 'node:fs/promises';
 
 const watch = process.argv.includes('--watch');
-const outdir = process.argv.includes('--stable') ? '测试' : 'dist';
+// 测试/ 可能是软链接（浏览器按扩展目录的真实路径算扩展 ID，目录不能换位置），写到它指向的目录
+const outName = process.argv.includes('--stable') ? '测试' : 'dist';
+const outdir = await realpath(outName).catch(() => outName);
 
 /** @type {import('esbuild').BuildOptions} */
 const options = {

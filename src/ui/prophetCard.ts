@@ -1,7 +1,7 @@
 // 预言卡片（仿 App）：题目、门票 / 倒计时 / 结算收益、能 VS 不能、人数条
 import { fmtClock, fmtSigned } from '../domain/format';
 import { fmtStake, type CoinMode } from '../domain/settings';
-import { winGain } from '../domain/stats';
+import { closedGain, winGain } from '../domain/stats';
 import { ProphetStatus, STATUS_LABELS, type Prophet, type Side } from '../domain/types';
 import { el } from './dom';
 
@@ -12,9 +12,16 @@ export function coinIcon(): HTMLElement {
   return el('span', 'bli-coin-icon');
 }
 
-/** 押 side 猜对时的预计收益（按当前人数估算） */
-export function expectedGain(p: Pick<Prophet, 'ticket' | 'countA' | 'countB'>, side: Side): number {
-  return winGain(p.ticket, p.countA, p.countB, side);
+/** 已封盘：等待结算、已结束，或倒计时走完了 */
+const isClosed = (p: Pick<Prophet, 'status' | 'countDown'>) =>
+  p.status === ProphetStatus.Pending ||
+  p.status === ProphetStatus.Settled ||
+  (p.status === ProphetStatus.Ongoing && p.countDown > 0 && p.countDown * 1000 <= Date.now());
+
+/** 押 side 猜对时的收益：封盘前按当前人数估算（还没下注时把自己算进去），封盘后是准数 */
+export function expectedGain(p: Prophet, side: Side): number {
+  const gain = isClosed(p) || p.myAnswer > 0 ? closedGain : winGain;
+  return gain(p.ticket, p.countA, p.countB, side);
 }
 
 /** 截止栏：进行中显示倒计时（data-deadline 供每秒刷新），否则显示状态 */
@@ -27,7 +34,18 @@ function fillDeadline(box: HTMLElement, p: Pick<Prophet, 'status' | 'countDown'>
   box.replaceChildren(...(clock ? [el('b', 'bli-pc-clock', clock), ' 截止'] : ['已截止']));
 }
 
-function option(p: Prophet, side: Side, canBet: boolean, aiSide: Side | 0 | undefined): HTMLElement {
+/** 选项下面的小字：封盘后不管下没下注，两边的盈利都显示 */
+function optionNote(p: Prophet, side: Side, myGain: number | undefined): string {
+  if (p.status === ProphetStatus.Settled && p.correctAnswer > 0) {
+    if (p.correctAnswer !== side) return p.ticket ? `输 -${p.ticket}` : '';
+    if (p.myAnswer === side && myGain !== undefined) return `赢 +${myGain}`;
+    return p.countA + p.countB > 0 ? `赢 +${expectedGain(p, side)}` : '';
+  }
+  if (isClosed(p)) return p.countA + p.countB > 0 ? `猜对 +${expectedGain(p, side)}` : '';
+  return p.myAnswer === side && p.status === ProphetStatus.Ongoing ? `预言成功将得${expectedGain(p, side)}硬币` : '';
+}
+
+function option(p: Prophet, side: Side, canBet: boolean, aiSide: Side | 0 | undefined, myGain: number | undefined): HTMLElement {
   const settled = p.status === ProphetStatus.Settled && p.correctAnswer > 0;
   const mine = p.myAnswer === side;
   const cls = ['bli-pc-opt', side === 1 ? 'left' : 'right'];
@@ -38,7 +56,8 @@ function option(p: Prophet, side: Side, canBet: boolean, aiSide: Side | 0 | unde
 
   const box = el('div', cls.join(' '));
   box.appendChild(el('span', 'bli-pc-opt-text', side === 1 ? p.answerA || '能' : p.answerB || '不能'));
-  if (mine && !settled) box.appendChild(el('span', 'bli-pc-opt-sub', `预言成功将得${expectedGain(p, side)}硬币`));
+  const note = optionNote(p, side, myGain);
+  if (note) box.appendChild(el('span', 'bli-pc-opt-sub', note));
   // AI 选了这一边：角上的小标
   if (aiSide === side) box.appendChild(el('span', 'bli-pc-ai-tag', 'AI'));
   if (canBet) {
@@ -147,7 +166,7 @@ export function renderProphetCard(p: Prophet, coinMode: CoinMode, extra: CardExt
 
   const canBet = p.status === ProphetStatus.Ongoing && p.myAnswer === 0;
   const opts = el('div', 'bli-pc-opts');
-  opts.append(option(p, 1, canBet, extra.ai?.side), el('span', 'bli-pc-vs', 'VS'), option(p, 2, canBet, extra.ai?.side));
+  opts.append(option(p, 1, canBet, extra.ai?.side, gain), el('span', 'bli-pc-vs', 'VS'), option(p, 2, canBet, extra.ai?.side, gain));
 
   card.append(head, opts);
   if (!extra.noBar) {
