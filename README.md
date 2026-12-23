@@ -155,7 +155,7 @@ npm test           # 单元测试（vitest）
 npm run package    # 构建并打成 bili-live-prophet-v<版本>.zip
 ```
 
-发布：改好 `manifest.json`、`package.json`、`android/build.gradle.kts` 和 `ios/project.yml` 的版本号，把更新说明写进 `docs/releases/v<版本>.md`，推送 `v<版本>` 标签后，GitHub Actions 会运行检查和测试，然后把扩展的 zip 发布到 Releases。APK 要用正式签名，在本机打包后上传；ipa 取 `ios` 工作流的产物。
+发布在本机完成：改好 `manifest.json`、`package.json`、`android/build.gradle.kts` 和 `ios/project.yml` 的版本号，把更新说明写进 `docs/releases/v<版本>.md`，跑完检查和测试，打包扩展 zip 和正式签名的 APK，再用 `gh release create` 上传。ipa 只能在 macOS 上打，取 `ios` 工作流的产物。
 
 | 目录 | 内容 |
 |---|---|
