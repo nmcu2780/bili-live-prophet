@@ -1,8 +1,10 @@
 package prophet.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -36,7 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -54,11 +59,14 @@ import prophet.core.Question
 import prophet.core.QuestionFilter
 import prophet.core.Room
 import prophet.core.Settings
+import prophet.core.Status
 import prophet.core.Summary
 import prophet.core.TITLE_MIN_GAMES
 import prophet.core.balanceView
 import prophet.core.bilibili.PlazaMine
+import prophet.core.bilibili.PlazaRecordType
 import prophet.core.fmt1
+import prophet.core.fmt2
 import prophet.core.fmtInt
 import prophet.core.fmtNum
 import prophet.core.fmtSigned
@@ -71,18 +79,15 @@ import prophet.core.startSec
 
 private const val PAGE_SIZE = 50
 
-/**
- * 从上到下三块：总数据和余额曲线；数据统计（选一个直播间、个人、官方市场）；预测表单（直播间和官方市场的题一起筛选）。
- */
+enum class BoardTab(val label: String) { Total("总数据"), Plaza("官方市场") }
+
 @Composable
 fun BoardPane(graph: Graph) {
+    var tab by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(BoardTab.Total) }
     val state by graph.engine.state.collectAsStateWithLifecycle()
-    val settings by graph.engine.settings.collectAsStateWithLifecycle()
     val version by graph.repo.version.collectAsStateWithLifecycle()
-    val collecting by graph.plazaArchive.message.collectAsStateWithLifecycle()
     val account = state.account
-    val repo = graph.repo
-
+    // 两个子模块都要用，切换时不重复取
     var reload by remember { mutableIntStateOf(0) }
     val plaza by produceState(PlazaSummary(), account, reload) {
         value = if (account == 0L) PlazaSummary(error = "登录 B 站后才能看") else try {
@@ -91,9 +96,23 @@ fun BoardPane(graph: Graph) {
             PlazaSummary(error = "取不到官方市场的数据：${e.message}")
         }
     }
-    // 第一次要取几十页，离开这一页也接着取完
+    // 离开这一页也接着取完
     LaunchedEffect(account, reload) { graph.scope.launch { graph.plazaArchive.sync(account, force = reload > 0) } }
+    Column(Modifier.fillMaxSize()) {
+        Segments(BoardTab.entries.map { it to it.label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { tab = it }
+        when (tab) {
+            BoardTab.Total -> TotalPane(graph, state, version, plaza) { tab = BoardTab.Plaza }
+            BoardTab.Plaza -> PlazaPane(graph, account, version, plaza) { reload++ }
+        }
+    }
+}
 
+/** 从上到下三块：余额和曲线；数据统计（个人、选一个直播间、官方市场）；预测表单 */
+@Composable
+private fun TotalPane(graph: Graph, state: LiveState, version: Long, plaza: PlazaSummary, onPlaza: () -> Unit) {
+    val settings by graph.engine.settings.collectAsStateWithLifecycle()
+    val account = state.account
+    val repo = graph.repo
     var range by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(ChartRange.Week) }
     val total by produceState<TotalData?>(null, version, account, range, state.coins, state.questions) {
         val now = nowSec()
@@ -123,12 +142,19 @@ fun BoardPane(graph: Graph) {
 
     var filter by rememberSaveable(stateSaver = FormFilter.Saver) { mutableStateOf(FormFilter()) }
     val form = rememberForm(graph, version, account, filter)
-    BoardContent(
-        total ?: return, range, { range = it }, names, anchor, { picked = it }, roomStat, plaza, { reload++ }, collecting,
+    TotalContent(
+        total ?: return, range, { range = it }, names, anchor, { picked = it }, roomStat, plaza, onPlaza,
         filter, { filter = it }, form, settings.coinMode, graph.market::expectedGain,
         track = { room?.let { TrackRow(graph, it, state, settings) } },
         detail = { PredictDetail(graph, it.id) {} },
     )
+}
+
+@Composable
+private fun PlazaPane(graph: Graph, account: Long, version: Long, plaza: PlazaSummary, onReload: () -> Unit) {
+    val collecting by graph.plazaArchive.message.collectAsStateWithLifecycle()
+    val list by produceState(emptyList<Predict>(), version, account) { value = graph.repo.predicts(account, QuestionFilter()) }
+    PlazaContent(plaza, list, collecting, onReload) { PredictDetail(graph, it.id) {} }
 }
 
 /** 官方市场的总成绩；两个都没有就是正在取 */
@@ -138,7 +164,7 @@ class TotalData(val balance: BalanceView, val all: Summary, val today: Summary)
 
 // ---------- 表单的数据 ----------
 
-/** 看哪里的题：全部、官方市场，或者某个直播间 */
+/** 看哪里的题：全部、官方市场（只有我参与过的），或者某个直播间 */
 data class FormFilter(val plazaOnly: Boolean = false, val anchor: String? = null, val span: Span = ALL, val outcome: Outcome = Outcome.All) {
     companion object {
         val Saver = listSaver<FormFilter, Any>(
@@ -156,51 +182,45 @@ data class FormFilter(val plazaOnly: Boolean = false, val anchor: String? = null
 /** 表单里的一行 */
 sealed interface FormRow {
     val time: Long
+    val key: String
 
     class Live(val q: Question) : FormRow {
         override val time get() = q.time
+        override val key get() = "q:${q.id}"
     }
 
     class Plaza(val p: Predict) : FormRow {
         override val time get() = p.time
+        override val key get() = "p:${p.id}"
     }
 }
 
-class Form(
-    val rows: List<FormRow>, val live: Summary, val plazaCount: Int,
-    /** 明天以后才封盘的预测；混在一起看时单独收着，不然会把直播间的题压到很后面 */
-    val later: List<Predict>, val onMore: () -> Unit,
-)
+class Form(val rows: List<FormRow>, val live: Summary, val plazaCount: Int, val onMore: () -> Unit)
 
 @Composable
 private fun rememberForm(graph: Graph, version: Long, account: Long, f: FormFilter): Form {
     val repo = graph.repo
     var limit by remember(f) { mutableIntStateOf(PAGE_SIZE) }
-    val data by produceState(Form(emptyList(), Summary(), 0, emptyList()) {}, version, account, f, limit) {
+    val data by produceState(Form(emptyList(), Summary(), 0) {}, version, account, f, limit) {
         val filter = QuestionFilter(f.anchor, from = f.span.from, to = f.span.to, outcome = f.outcome)
         val live = if (f.plazaOnly) emptyList() else repo.questions(account, filter, limit)
-        val summary = if (f.plazaOnly) Summary() else repo.summary(account, filter)
-        val withPlaza = f.anchor == null
-        val tomorrow = localTime(nowSec()).date.next().startSec()
-        val split = withPlaza && !f.plazaOnly && f.span.kind == Span.Kind.All
-        val plaza = if (withPlaza) repo.predicts(account, if (split) filter.copy(to = tomorrow) else filter, limit) else emptyList()
-        val later = if (split) repo.predicts(account, filter.copy(from = tomorrow), 1000).asReversed() else emptyList()
-        // 两边各取前 limit 条，合起来的前 limit 条一定都在里面
+        val plaza = if (f.anchor == null) repo.predicts(account, filter) else emptyList()
+        // 直播间的题只取了前 limit 条，合起来也只有前 limit 条是准的
         val rows = (live.map { FormRow.Live(it) } + plaza.map { FormRow.Plaza(it) }).sortedByDescending { it.time }.take(limit)
-        value = Form(rows, summary, if (withPlaza) repo.predictCount(account, filter) else 0, later) { }
+        value = Form(rows, if (f.plazaOnly) Summary() else repo.summary(account, filter), plaza.size) {}
     }
-    return Form(data.rows, data.live, data.plazaCount, data.later) { if (data.rows.size >= limit) limit += PAGE_SIZE }
+    return Form(data.rows, data.live, data.plazaCount) { if (data.rows.size >= limit) limit += PAGE_SIZE }
 }
 
 // ---------- 页面 ----------
 
 @Composable
-internal fun BoardList(content: LazyListScope.() -> Unit) = BoardList(rememberLazyListState(), content)
+internal fun BoardList(content: LazyListScope.() -> Unit) = BoardList(rememberLazyListState(), content = content)
 
 @Composable
-internal fun BoardList(scroll: LazyListState, content: LazyListScope.() -> Unit) = LazyColumn(
+internal fun BoardList(scroll: LazyListState, spacing: Dp = 12.dp, content: LazyListScope.() -> Unit) = LazyColumn(
     Modifier.fillMaxSize(), scroll, PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp), content = content,
+    verticalArrangement = Arrangement.spacedBy(spacing), content = content,
 )
 
 @Composable
@@ -209,23 +229,54 @@ internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnSco
     colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
 ) { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content) }
 
+/** 单独的一块，和下一块隔开 */
+private fun LazyListScope.block(key: String, content: @Composable () -> Unit) = item(key) { Box(Modifier.padding(bottom = 12.dp)) { content() } }
+
+/**
+ * 筛选和题目连成一整块：每一项都铺同样的底色，只有头尾是圆角。题目可能很多，不能真的放进一张卡片里。
+ */
+private class Sheet(private val scope: LazyListScope) {
+    fun item(key: String, first: Boolean = false, last: Boolean = false, content: @Composable ColumnScope.() -> Unit) = scope.item(key) {
+        val shape = MaterialTheme.shapes.extraLarge
+        val none = CornerSize(0)
+        Column(
+            Modifier.fillMaxWidth().clip(
+                shape.copy(
+                    topStart = if (first) shape.topStart else none, topEnd = if (first) shape.topEnd else none,
+                    bottomStart = if (last) shape.bottomStart else none, bottomEnd = if (last) shape.bottomEnd else none,
+                ),
+            ).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(start = 16.dp, end = 16.dp, top = if (first) 20.dp else 0.dp, bottom = if (last) 20.dp else 12.dp),
+            Arrangement.spacedBy(12.dp), content = content,
+        )
+    }
+
+    /** 按天分开的题目，接在筛选下面，直到这一块结束 */
+    fun rows(rows: List<FormRow>, now: Long, row: @Composable (FormRow) -> Unit) {
+        if (rows.isEmpty()) return item("empty", last = true) { Empty("没有符合条件的题") }
+        rows.forEachIndexed { i, r ->
+            item(r.key, last = i == rows.lastIndex) {
+                if (i == 0 || localTime(rows[i - 1].time).date != localTime(r.time).date) DayDivider(r.time, now)
+                row(r)
+            }
+        }
+    }
+}
+
 @Composable
-fun BoardContent(
+fun TotalContent(
     d: TotalData, range: ChartRange, onRange: (ChartRange) -> Unit,
-    rooms: List<AnchorCount>, room: String?, onRoom: (String) -> Unit, roomStat: Summary,
-    plaza: PlazaSummary, onReload: () -> Unit, collecting: String,
+    rooms: List<AnchorCount>, room: String?, onRoom: (String) -> Unit, roomStat: Summary, plaza: PlazaSummary, onPlaza: () -> Unit,
     filter: FormFilter, onFilter: (FormFilter) -> Unit, form: Form, mode: CoinMode, gainOf: (Question, Int) -> Int,
     track: @Composable () -> Unit, detail: @Composable (Predict) -> Unit,
 ) {
-    var titles by rememberSaveable { mutableStateOf(false) }
-    var later by rememberSaveable { mutableStateOf(false) }
     var opened by rememberSaveable { mutableStateOf<Long?>(null) }
     val scroll = rememberLazyListState()
     OnNearEnd(scroll, form.rows.size, form.onMore)
     val now = nowSec()
-    BoardList(scroll) {
+    BoardList(scroll, spacing = 0.dp) {
         val b = d.balance
-        item("balance") {
+        block("balance") {
             Panel {
                 Hint("硬币余额")
                 Text(b.current?.let { fmtInt(it.toLong()) } ?: "--", style = MaterialTheme.typography.displaySmallEmphasized)
@@ -259,8 +310,9 @@ fun BoardContent(
             }
         }
 
-        item("stats-title") { SectionTitle("数据统计") }
-        item("room") {
+        block("stats-title") { SectionTitle("数据统计") }
+        block("mine") { MinePanel(d) }
+        block("room") {
             Panel {
                 Text("各直播间", style = MaterialTheme.typography.titleSmall)
                 if (room == null) {
@@ -276,41 +328,65 @@ fun BoardContent(
                 }
             }
         }
-        item("mine") {
-            val title = playerTitle(d.all)
-            Panel {
-                Text("个人总数据", style = MaterialTheme.typography.titleSmall)
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    Stat(if (d.all.played > 0) "${d.all.rate}%" else "--", "胜率", Modifier.weight(1f))
-                    Stat(title.title, "称号", Modifier.weight(1f)) { titles = !titles }
-                    Stat("${d.all.decided}", "注数", Modifier.weight(1f))
-                }
-                AnimatedVisibility(titles) { TitleHelp(title.title) }
-                Hint("${title.comment}\n今日 ${d.today.decided} 注，押对 ${d.today.wins} 次，收益 ${fmtSigned(d.today.gain)} 硬币")
-            }
-        }
-        item("plaza") { PlazaPanel(plaza, onReload) }
+        block("plaza") { PlazaPanel(plaza, "查看", onPlaza) }
 
-        item("form-title") { SectionTitle("预测表单") }
-        item("filter") { FilterPanel(filter, onFilter, rooms, form, collecting) }
-        fun predict(p: Predict) = item("p:${p.id}") {
-            PredictRecord(p, opened == p.id, { opened = if (opened == p.id) null else p.id }) { detail(p) }
-        }
-        if (form.later.isNotEmpty()) {
-            item("later") {
-                TextButton({ later = !later }) { Text(if (later) "收起还没封盘的官方市场题" else "还有 ${form.later.size} 道官方市场的题明天以后封盘，点开看") }
-            }
-            if (later) form.later.forEach(::predict)
-        }
-        if (form.rows.isEmpty()) item("empty") { Empty("没有符合条件的题") }
-        form.rows.forEachIndexed { i, r ->
-            if (i == 0 || localTime(form.rows[i - 1].time).date != localTime(r.time).date) item("day:$i") { DayDivider(r.time, now) }
+        val sheet = Sheet(this)
+        sheet.item("filter", first = true) { FormHeader(filter, onFilter, rooms, form) }
+        sheet.rows(form.rows, now) { r ->
             when (r) {
-                is FormRow.Live -> item("q:${r.q.id}") { LiveRecord(r.q, mode, gainOf) }
-                is FormRow.Plaza -> predict(r.p)
+                is FormRow.Live -> LiveRecord(r.q, mode, gainOf)
+                is FormRow.Plaza -> PredictRecord(r.p, opened == r.p.id, { opened = if (opened == r.p.id) null else r.p.id }) { detail(r.p) }
             }
         }
     }
+}
+
+/** 官方市场子模块：总成绩和我参与过的全部题目 */
+@Composable
+fun PlazaContent(s: PlazaSummary, list: List<Predict>, collecting: String, onReload: () -> Unit, detail: @Composable (Predict) -> Unit) {
+    var type by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(PlazaRecordType.All) }
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) }
+    val shown = list.filter {
+        when (type) {
+            PlazaRecordType.All -> true
+            PlazaRecordType.Settled -> it.status == Status.Settled
+            PlazaRecordType.Unsettled -> it.status != Status.Settled
+        }
+    }
+    val now = nowSec()
+    BoardList(rememberLazyListState(), spacing = 0.dp) {
+        block("plaza") { PlazaPanel(s, "刷新", onReload) }
+        val sheet = Sheet(this)
+        sheet.item("filter", first = true) {
+            Text("我参与的题目", style = MaterialTheme.typography.titleMediumEmphasized)
+            Segments(PlazaRecordType.entries.map { it to it.label }, type) { type = it }
+            Hint("共 ${shown.size} 题")
+            if (collecting.isNotEmpty()) Hint(collecting, color = MaterialTheme.colorScheme.primary)
+        }
+        sheet.rows(shown.map { FormRow.Plaza(it) }, now) { r ->
+            val p = (r as FormRow.Plaza).p
+            PredictRecord(p, opened == p.id, { opened = if (opened == p.id) null else p.id }) { detail(p) }
+        }
+    }
+}
+
+@Composable
+private fun MinePanel(d: TotalData) = Panel {
+    var titles by rememberSaveable { mutableStateOf(false) }
+    val s = d.all
+    val title = playerTitle(s)
+    Text("个人总数据", style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Stat(if (s.played > 0) "${s.rate}%" else "--", "胜率", Modifier.weight(1f))
+        Stat(s.profitFactor?.let { if (it.isInfinite()) "没输过" else fmt2(it) } ?: "--", "盈亏比", Modifier.weight(1f))
+        Stat(title.title, "称号", Modifier.weight(1f)) { titles = !titles }
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Stat(s.average?.let { (if (it > 0) "+" else "") + fmt2(it) } ?: "--", "每注平均获利", Modifier.weight(1f))
+        Stat("${s.decided}", "总注数", Modifier.weight(1f))
+    }
+    AnimatedVisibility(titles) { TitleHelp(title.title) }
+    Hint("${title.comment}\n今日 ${d.today.decided} 注，押对 ${d.today.wins} 次，收益 ${fmtSigned(d.today.gain)} 硬币")
 }
 
 /** 一排数字：小标题在上，数字在下；最后一格是盈亏 */
@@ -329,10 +405,10 @@ private fun Numbers(vararg items: Pair<String, String>, gain: @Composable () -> 
 }
 
 @Composable
-private fun PlazaPanel(s: PlazaSummary, onReload: () -> Unit) = Panel {
+private fun PlazaPanel(s: PlazaSummary, action: String, onAction: () -> Unit) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("官方市场总数据", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-        TextButton(onReload) { Text("刷新") }
+        TextButton(onAction) { Text(action) }
     }
     val m = s.mine
     if (m == null) Hint(s.error.ifEmpty { "正在取…" }) else {
@@ -342,27 +418,23 @@ private fun PlazaPanel(s: PlazaSummary, onReload: () -> Unit) = Panel {
 }
 
 @Composable
-private fun FilterPanel(f: FormFilter, onFilter: (FormFilter) -> Unit, rooms: List<AnchorCount>, form: Form, collecting: String) = Panel {
+private fun FormHeader(f: FormFilter, onFilter: (FormFilter) -> Unit, rooms: List<AnchorCount>, form: Form) {
+    Text("预测表单", style = MaterialTheme.typography.titleMediumEmphasized)
     val sources = listOf(FormFilter() to "全部直播间和官方市场", FormFilter(plazaOnly = true) to "官方市场") +
         rooms.map { FormFilter(anchor = it.name) to "${it.name.ifEmpty { "未知主播" }}（${it.count} 题）" }
     Dropdown(sources, FormFilter(f.plazaOnly, f.anchor)) { onFilter(f.copy(plazaOnly = it.plazaOnly, anchor = it.anchor)) }
     SpanFilter(f.span) { onFilter(f.copy(span = it)) }
     Segments(Outcome.entries.map { it to it.label }, f.outcome) { onFilter(f.copy(outcome = it)) }
     val counts = listOfNotNull(
-        "直播间 ${form.live.total} 题".takeIf { !f.plazaOnly }, "官方市场 ${form.plazaCount} 题".takeIf { f.anchor == null },
-        "直播间参与 ${form.live.played} 题".takeIf { form.live.played > 0 },
+        "直播间 ${form.live.total} 题，参与 ${form.live.played} 题".takeIf { !f.plazaOnly }, "官方市场参与 ${form.plazaCount} 题".takeIf { f.anchor == null },
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Hint(counts.joinToString(" · "))
-        if (form.live.played > 0) Signed(form.live.gain)
-    }
-    if (collecting.isNotEmpty() && f.anchor == null) Hint(collecting, color = MaterialTheme.colorScheme.primary)
+    Hint(counts.joinToString(" · "))
 }
 
 @Composable
 private fun TitleHelp(current: String) = Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
     Text("称号怎么来的", style = MaterialTheme.typography.titleSmall)
-    Hint("结算不到 $TITLE_MIN_GAMES 局是「新手」，之后按全部预言的胜率和总收益定：")
+    Hint("结算不到 $TITLE_MIN_GAMES 局是「新手」，之后按盈亏比定。盈亏比 = 总共赢的 ÷ 总共输的，大于 1 就是赚：")
     PLAYER_TITLES.forEach {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val color = if (it.title == current) MaterialTheme.colorScheme.primary else Color.Unspecified
@@ -409,7 +481,7 @@ private fun SpanFilter(span: Span, onChange: (Span) -> Unit) {
             onChange(
                 when (it) {
                     Span.Kind.All -> ALL
-                    // 到今天结束为止：官方市场的题有今后才封盘的
+                    // 到今天结束为止：官方市场的题有今天晚些才封盘的
                     Span.Kind.Today -> Span(it, today.startSec(), today.next().startSec())
                     Span.Kind.Week -> Span(it, now - 7 * 86400, today.next().startSec())
                     Span.Kind.Month -> Span(it, now - 30 * 86400, today.next().startSec())

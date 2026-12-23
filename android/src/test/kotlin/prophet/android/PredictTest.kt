@@ -6,12 +6,10 @@ import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.forms.FormDataContent
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,27 +47,26 @@ class PredictTest {
         }
         val r = repo("old.db")
         assertEquals(Settings(skipConfirm = true), r.loadSettings())
-        assertEquals(0, r.predictCount(9, QuestionFilter()))
+        assertEquals(0, r.predicts(9, QuestionFilter()).size)
     }
 
     @Test
-    fun 收集官方市场并按结果筛选() = runTest {
-        var requests = 0
+    fun 收集我参与的官方市场题并筛选() = runTest {
+        var status = 1
+        val details = mutableListOf<String>()
         val http = HttpClient(
             MockEngine {
-                requests++
                 if (it.url.encodedPath.endsWith("mine/records")) respond(
                     """{"code":0,"data":{"page":{"total":3},"list":[
                       {"predict_id":1,"title":"一","show_status":3,"answer_time":${now - 100},"total_profit":12.5,"options":[{"opt_desc":"甲","profit":12.5}]},
-                      {"predict_id":2,"title":"二","show_status":1,"close_time":${now + 100},"total_profit":0,"options":[{"opt_desc":"乙","profit":0}]},
+                      {"predict_id":2,"title":"二","show_status":$status,"close_time":${now + 100},"answer_time":${now + 200},"total_profit":-3,"options":[{"opt_desc":"乙","profit":-3}]},
                       {"predict_id":9,"title":"下架了的","show_status":3,"answer_time":${now - 900},"total_profit":-5,"options":[{"opt_desc":"乙","profit":-5}]}]}}""",
                 ) else {
-                    val page = (it.body as FormDataContent).formData["page"]!!.toInt()
-                    fun item(id: Int, state: Int, note: String) =
-                        """{"predict":{"id":$id,"title":"题$id","state":$state,"display_text":"$note","options":[{"opt_idx":1,"opt_desc":"甲","percent":"80","is_answer":${state == 3}},{"opt_idx":2,"opt_desc":"乙","percent":"20"}]}}"""
+                    val id = it.url.parameters["predict_id"]!!
+                    details += id
                     respond(
-                        if (page == 1) """{"code":0,"data":{"has_more":true,"list":[${item(1, 3, "12月23日 19:58开奖")},{"group":{"id":4,"title":"专题"}}]}}"""
-                        else """{"code":0,"data":{"has_more":false,"list":[${item(2, 1, "12月23日 20:01封盘")},${item(3, 1, "12月30日 00:00封盘")}]}}""",
+                        if (id == "9") """{"code":-404,"message":"不存在"}"""
+                        else """{"code":0,"data":{"state":3,"options":[{"opt_idx":1,"opt_desc":"甲","percent":"80","is_answer":true},{"opt_idx":2,"opt_desc":"乙","percent":"20"}]}}""",
                     )
                 }
             },
@@ -78,28 +75,32 @@ class PredictTest {
         val archive = PlazaArchive(BiliPlaza(http) { BiliSession(emptyMap()) }, r) { now }
         archive.sync(9)
         assertEquals("", archive.message.value)
-        suspend fun ids(o: Outcome, account: Long = 9) = r.predicts(account, of(o), 10).map { it.id }
-        assertEquals(listOf(3L, 2, 1, 9), ids(Outcome.All))
+        suspend fun ids(o: Outcome, account: Long = 9) = r.predicts(account, of(o)).map { it.id }
+        assertEquals(listOf(2L, 1, 9), ids(Outcome.All))
         assertEquals(listOf(1L), ids(Outcome.Win))
+        // 没开奖的那道不算亏
         assertEquals(listOf(9L), ids(Outcome.Loss))
-        assertEquals(listOf(3L), ids(Outcome.Skipped))
-        assertEquals("别的账号都没参与", 4, r.predictCount(8, of(Outcome.Skipped)))
-        val one = r.predicts(9, of(Outcome.Win), 1).single()
-        // 我的记录里只有投过的选项，不能盖掉完整的
-        assertEquals(listOf("甲", "乙"), one.options.map { it.name })
+        assertEquals(emptyList<Long>(), ids(Outcome.Skipped))
+        assertEquals("别的账号看不到", emptyList<Long>(), ids(Outcome.All, 8))
+        val one = r.predicts(9, of(Outcome.Win)).single()
+        // 没投的选项也有
+        assertEquals(listOf("甲" to 25, "乙" to 400), one.options.map { it.name to it.gainPer100 })
         assertEquals(listOf(PredictBet("甲", 12.5)), one.bets)
-        assertEquals(1, r.predictCount(9, QuestionFilter(from = now + 86400)))
+        assertEquals(listOf("乙" to null), r.predicts(9, of(Outcome.Loss)).single().options.map { it.name to it.percent })
 
-        // 刚取过就不再取；手动刷新才取
-        val before = requests
+        // 刚取过就不再取；开过奖、取全了的不再取详情
+        details.clear()
         archive.sync(9)
-        assertEquals(before, requests)
+        assertEquals(emptyList<String>(), details)
+        status = 3
         archive.sync(9, force = true)
-        assertTrue(requests > before)
-        assertEquals(listOf(3L, 2, 1, 9), ids(Outcome.All))
+        assertEquals(listOf("2", "9"), details)
+        assertEquals(listOf(2L, 9), ids(Outcome.Loss))
+        details.clear()
+        archive.sync(9, force = true)
+        assertEquals(listOf("9"), details)
         r.clear()
-        assertEquals(0, r.predictCount(9, QuestionFilter()))
-        assertEquals(0L, r.predictsSyncedAt())
+        assertEquals(emptyList<Long>(), ids(Outcome.All))
     }
 
     @Test
@@ -114,5 +115,6 @@ class PredictTest {
         assertEquals(listOf("3"), ids(Outcome.Skipped))
         assertEquals(6, r.summary(9, of(Outcome.All)).total)
         assertEquals(-10, r.summary(9, of(Outcome.Loss)).gain)
+        assertEquals(listOf(5, 10, -5), r.summary(9, of(Outcome.All)).run { listOf(won, lost, gain) })
     }
 }

@@ -38,7 +38,6 @@ import prophet.db.Sample as SampleRow
 private val json = Json { ignoreUnknownKeys = true }
 
 private const val MARKET_ROOMS = "market:rooms"
-private const val PREDICTS_AT = "predicts:at"
 
 class DbRepository(
     db: ProphetDb,
@@ -126,7 +125,7 @@ class DbRepository(
         val r = summaryRow(account, filter)
         Summary(
             r.total.toInt(), r.decided?.toInt() ?: 0, r.first_wins?.toInt() ?: 0, r.played?.toInt() ?: 0, r.wins?.toInt() ?: 0,
-            r.gain?.toInt() ?: 0,
+            r.gain?.toInt() ?: 0, r.won?.toInt() ?: 0, r.lost?.toInt() ?: 0,
         )
     }
 
@@ -177,26 +176,17 @@ class DbRepository(
 
     // ---------- 官方市场 ----------
 
-    private fun Predict.row() = PredictRow(id, title, json.encodeToString(options), status.ordinal.toLong(), pool, time)
-
-    override suspend fun savePredicts(list: List<Predict>) = write {
-        var changed = false
-        for (p in list) {
-            val row = p.row()
-            if (sql.findPredict(p.id).executeAsOneOrNull() == row) continue
-            sql.putPredict(row)
-            changed = true
+    override suspend fun predict(id: Long) = read {
+        sql.findPredict(id).executeAsOneOrNull()?.let {
+            Predict(it.id, it.title, json.decodeFromString(it.options), Status.of(it.status.toInt()), it.pool, it.time)
         }
-        changed
     }
 
-    override suspend fun savePredictBets(account: Long, list: List<Predict>) = write {
+    override suspend fun savePredicts(account: Long, list: List<Predict>) = write {
         var changed = false
         for (p in list) {
-            val old = sql.findPredict(p.id).executeAsOneOrNull()
-            // 这里来的只有我投的选项，不能盖掉完整的；状态和时间可能更新
-            val row = if (old == null) p.row() else if (p.status.ordinal > old.status) old.copy(status = p.status.ordinal.toLong(), time = p.time) else old
-            if (row != old) {
+            val row = PredictRow(p.id, p.title, json.encodeToString(p.options), p.status.ordinal.toLong(), p.pool, p.time)
+            if (sql.findPredict(p.id).executeAsOneOrNull() != row) {
                 sql.putPredict(row)
                 changed = true
             }
@@ -209,21 +199,11 @@ class DbRepository(
         changed
     }
 
-    override suspend fun predicts(account: Long, filter: QuestionFilter, limit: Int) = read {
-        sql.predicts(account, filter.from, filter.to, filter.outcome.ordinal.toLong(), limit.toLong()) { id, title, options, status, pool, time, bets, profit ->
-            Predict(
-                id, title, json.decodeFromString(options), Status.of(status.toInt()), pool, time,
-                bets?.let { json.decodeFromString(it) } ?: emptyList(), profit,
-            )
+    override suspend fun predicts(account: Long, filter: QuestionFilter) = read {
+        sql.predicts(account, filter.from, filter.to, filter.outcome.ordinal.toLong()) { id, title, options, status, pool, time, bets, profit ->
+            Predict(id, title, json.decodeFromString(options), Status.of(status.toInt()), pool, time, json.decodeFromString(bets), profit)
         }.executeAsList()
     }
-
-    override suspend fun predictCount(account: Long, filter: QuestionFilter) = read {
-        sql.predictCount(account, filter.from, filter.to, filter.outcome.ordinal.toLong()).executeAsOne().toInt()
-    }
-
-    override suspend fun predictsSyncedAt() = read { get<Long>(PREDICTS_AT) ?: 0 }
-    override suspend fun setPredictsSyncedAt(sec: Long) = read { put(PREDICTS_AT, sec) }
 
     // ---------- PvZ ----------
 
@@ -323,7 +303,6 @@ class DbRepository(
         sql.clearBalances()
         sql.clearPredicts()
         sql.clearPredictBets()
-        sql.removeKv(PREDICTS_AT)
         sql.clearSnaps()
         sql.clearTags()
         sql.clearPvzKv()

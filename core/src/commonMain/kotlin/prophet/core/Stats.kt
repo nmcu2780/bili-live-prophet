@@ -15,31 +15,43 @@ data class Summary(
     val played: Int = 0,
     val wins: Int = 0,
     val gain: Int = 0,
+    /** 赢的注一共赚了多少、输的注一共亏了多少（都是正数） */
+    val won: Int = 0,
+    val lost: Int = 0,
 ) {
     val rate get() = pct(wins, played)
+
+    /**
+     * 盈亏比：总共赢的 ÷ 总共输的，大于 1 就是赚。没输过为无穷大，没有盈亏为 null。
+     * 不用「平均每次赢 ÷ 平均每次输」：预言常常是胜率高、每次赢得少，那样算赚钱的人也会小于 1。
+     */
+    val profitFactor: Double? get() = if (lost > 0) won.toDouble() / lost else if (won > 0) Double.POSITIVE_INFINITY else null
+
+    /** 平均每注赚多少 */
+    val average: Double? get() = if (played > 0) gain.toDouble() / played else null
 }
 
 const val TITLE_MIN_GAMES = 20
 
-/** condition：怎么获得，给用户看 */
-class PlayerTitle(val title: String, val condition: String, val comment: String, internal val matches: (rate: Double, gain: Int) -> Boolean)
+/** condition：怎么获得，给用户看；from：盈亏比至少多少 */
+class PlayerTitle(val title: String, val condition: String, val comment: String, internal val from: Double)
 
 /** 从上往下，符合哪个算哪个 */
 val PLAYER_TITLES = listOf(
-    PlayerTitle("赌神", "胜率 95% 以上", "你无敌了，这么玩谁玩得过你啊。") { rate, _ -> rate >= 95 },
-    PlayerTitle("赌怪", "胜率 80%–95%", "我们一般只会用两个字形容这种人，【土块】") { rate, _ -> rate >= 80 },
-    PlayerTitle("高手", "胜率 50%–80%，总收益是正的", "玩这么多场还能赢，看来你很勇哦") { rate, gain -> rate >= 50 && gain > 0 },
-    PlayerTitle("混子", "胜率 50%–80%，但没赚到", "蹭局势拿到不少胜率，那收益怎么办呢？") { rate, _ -> rate >= 50 },
-    PlayerTitle("赔率厨", "胜率 20%–50%，总收益是正的", "老老实实下注，很枯燥吧。") { rate, gain -> rate >= 20 && gain > 0 },
-    PlayerTitle("赌徒", "胜率 20%–50%，但没赚到", "还好你是在这里玩硬币……") { rate, _ -> rate >= 20 },
-    PlayerTitle("韭菜", "胜率不到 20%", "天台风好冷……") { _, _ -> true },
+    PlayerTitle("赌神", "盈亏比 3 以上", "你无敌了，这么玩谁玩得过你啊。", 3.0),
+    PlayerTitle("赌怪", "盈亏比 2–3", "我们一般只会用两个字形容这种人，【土块】", 2.0),
+    PlayerTitle("高手", "盈亏比 1.5–2", "玩这么多场还能赢，看来你很勇哦", 1.5),
+    PlayerTitle("赔率厨", "盈亏比 1–1.5", "老老实实下注，很枯燥吧。", 1.0),
+    PlayerTitle("混子", "盈亏比 0.8–1", "蹭来蹭去差一点回本，那收益怎么办呢？", 0.8),
+    PlayerTitle("赌徒", "盈亏比 0.5–0.8", "还好你是在这里玩硬币……", 0.5),
+    PlayerTitle("韭菜", "盈亏比不到 0.5", "天台风好冷……", 0.0),
 )
 
-/** 根据战绩评定称号 */
+/** 根据盈亏比评定称号 */
 fun playerTitle(s: Summary): PlayerTitle {
     if (s.played < TITLE_MIN_GAMES) {
-        return PlayerTitle("新手", "结算不到 $TITLE_MIN_GAMES 局", "先去多打几场再来看看吧。（已结算 ${s.played} / $TITLE_MIN_GAMES 局）") { _, _ -> false }
+        return PlayerTitle("新手", "结算不到 $TITLE_MIN_GAMES 局", "先去多打几场再来看看吧。（已结算 ${s.played} / $TITLE_MIN_GAMES 局）", 0.0)
     }
-    val rate = s.wins * 100.0 / s.played
-    return PLAYER_TITLES.first { it.matches(rate, s.gain) }
+    val factor = s.profitFactor ?: 0.0
+    return PLAYER_TITLES.first { factor >= it.from }
 }

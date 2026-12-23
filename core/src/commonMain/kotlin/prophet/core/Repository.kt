@@ -50,19 +50,14 @@ interface Repository {
     /** 和上一条快照不同才写 */
     suspend fun addBalance(account: Long, point: BalancePoint)
 
-    /** 按题号覆盖；我投过什么不受影响 */
-    suspend fun savePredicts(list: List<Predict>)
+    /** 存过的官方市场题，不含我投了什么 */
+    suspend fun predict(id: Long): Predict?
 
-    /** 我参与过的预测；题目本身没存过时一起存下 */
-    suspend fun savePredictBets(account: Long, list: List<Predict>)
+    /** 我参与过的官方市场题 */
+    suspend fun savePredicts(account: Long, list: List<Predict>)
 
-    /** 只看 [QuestionFilter] 的时间和结果 */
-    suspend fun predicts(account: Long, filter: QuestionFilter, limit: Int): List<Predict>
-    suspend fun predictCount(account: Long, filter: QuestionFilter): Int
-
-    /** 上次把官方市场全部取完的时间（秒）；没取过为 0 */
-    suspend fun predictsSyncedAt(): Long
-    suspend fun setPredictsSyncedAt(sec: Long)
+    /** 只看 [QuestionFilter] 的时间和结果；都是参与过的，所以「未参与」一定是空的。新的在前 */
+    suspend fun predicts(account: Long, filter: QuestionFilter): List<Predict>
 
     suspend fun pvzCurrent(anchorId: Long): PvzCurrent?
     suspend fun savePvzCurrent(anchorId: Long, cur: PvzCurrent?)

@@ -55,12 +55,16 @@ class DomainTest {
 
     @Test
     fun 称号() {
-        fun title(total: Int, wins: Int, gain: Int) = playerTitle(Summary(played = total, wins = wins, gain = gain)).title
-        assertEquals("新手", title(19, 19, 100))
+        fun title(played: Int, won: Int, lost: Int) = playerTitle(Summary(played = played, won = won, lost = lost)).title
+        assertEquals("新手", title(19, 100, 0))
         assertEquals(
-            listOf("赌神", "赌怪", "高手", "混子", "赔率厨", "赌徒", "韭菜"),
-            listOf(title(20, 19, 0), title(20, 16, 0), title(20, 10, 1), title(20, 10, 0), title(20, 4, 1), title(20, 4, -1), title(20, 3, 100)),
+            listOf("赌神", "赌神", "赌怪", "高手", "赔率厨", "混子", "赌徒", "韭菜", "韭菜"),
+            listOf(title(20, 9, 0), title(20, 30, 10), title(20, 29, 10), title(20, 15, 10), title(20, 10, 10), title(20, 8, 10), title(20, 5, 10), title(20, 4, 10), title(20, 0, 0)),
         )
+        val s = Summary(played = 4, gain = -3, won = 7, lost = 10)
+        assertEquals(listOf("0.70", "-0.75"), listOf(fmt2(s.profitFactor!!), fmt2(s.average!!)))
+        assertNull(Summary().profitFactor)
+        assertNull(Summary().average)
     }
 
     @Test

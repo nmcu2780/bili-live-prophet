@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import prophet.ui.BoardContent
+import prophet.ui.TotalContent
 import prophet.ui.Form
 import prophet.ui.FormFilter
 import prophet.ui.FormRow
@@ -42,6 +42,7 @@ import prophet.ui.PredictDetailContent
 import prophet.ui.ProphetActions
 import prophet.ui.ProphetContent
 import prophet.ui.ProphetTheme
+import prophet.ui.PlazaContent
 import prophet.ui.PlazaSummary
 import prophet.ui.PluginContent
 import prophet.ui.PluginData
@@ -193,20 +194,22 @@ class ScreenshotTest {
     private val form = Form(
         (questions.asReversed() + q("4", "这关能不能过？", listOf(22, 90), Status.Settled).copy(correct = 2, openAt = now - 9000)).map { FormRow.Live(it) } + listOf(
             FormRow.Plaza(Predict(1, "哪支队伍能取胜？", listOf(PredictOption("甲队", 64, true), PredictOption("乙队", 36)), Status.Settled, "863.4万", now - 90000, listOf(PredictBet("甲队", 45.5)), 45.5)),
-            FormRow.Plaza(Predict(2, "谁能拿到年度第一？", listOf(PredictOption("选手一", 52, true), PredictOption("选手二", 30), PredictOption("其他", 18)), Status.Settled, "221.8万", now - 95000)),
+            FormRow.Plaza(Predict(2, "谁能拿到年度第一？", listOf(PredictOption("选手一", 52), PredictOption("选手二", 30), PredictOption("其他", 18)), Status.Open, "221.8万", now + 90000, listOf(PredictBet("其他", null)))),
         ),
-        Summary(4, 2, 1, 2, 2, 33), 3, listOf(Predict(3, "明天之后封盘的题", listOf(PredictOption("会", 93), PredictOption("不会", 7)), Status.Open, "1.0亿", now + 200000)),
+        Summary(4, 2, 1, 2, 2, 33), 2,
     ) {}
+
+    private val plaza = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))
 
     @Composable
     private fun Board(onRoom: (String) -> Unit = {}, onFilter: (FormFilter) -> Unit = {}) {
-        val s = Summary(101, 101, 40, 101, 59, 720)
+        val s = Summary(101, 101, 40, 101, 59, 720, 1340, 620)
         var filter by remember { mutableStateOf(FormFilter()) }
         MainFrame(Page.Board, true, {}) {
-            BoardContent(
+            TotalContent(
                 TotalData(balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32)),
                 ChartRange.Week, {}, listOf(AnchorCount("示例主播", 320), AnchorCount("另一个主播", 96)), "示例主播", onRoom,
-                Summary(320, 300, 140, 68, 41, 612), PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5)), {}, "",
+                Summary(320, 300, 140, 68, 41, 612), plaza, {},
                 filter, {
                     filter = it
                     onFilter(it)
@@ -258,10 +261,20 @@ class ScreenshotTest {
 
         // 没参与的题也有两边的盈利
         compose.onAllNodesWithText("+7").onFirst().assertExists()
-        compose.onNodeWithText("明天之后封盘的题").assertDoesNotExist()
-        click("还有 1 道官方市场的题明天以后封盘，点开看")
-        click("明天之后封盘的题")
-        compose.onNodeWithText("详情3").assertExists()
+        click("谁能拿到年度第一？")
+        compose.onNodeWithText("详情2").assertExists()
+    }
+
+    @Test
+    fun 官方市场子模块() {
+        val list = form.rows.filterIsInstance<FormRow.Plaza>().map { it.p }
+        show("board-plaza") { MainFrame(Page.Board, true, {}) { PlazaContent(plaza, list, "", {}) { Text("详情${it.id}") } } }
+        compose.onNodeWithText("已开奖").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("谁能拿到年度第一？").assertDoesNotExist()
+        compose.onNodeWithText("哪支队伍能取胜？").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("详情1").assertExists()
     }
 
     @Test

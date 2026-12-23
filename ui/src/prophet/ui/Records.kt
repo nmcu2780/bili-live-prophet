@@ -39,7 +39,7 @@ private fun RecordFrame(
 ) {
     val colors = LocalMeaning.current
     Card(
-        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
+        Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
         border = win?.let { BorderStroke(1.dp, (if (it) colors.up else colors.down).copy(alpha = 0.55f)) },
     ) {
         Column((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(16.dp), Arrangement.spacedBy(8.dp)) {
@@ -65,8 +65,8 @@ private fun SideBox(s: Side, n: Int, modifier: Modifier) {
         modifier.clip(MaterialTheme.shapes.medium)
             .background(if (s.answer) color.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerHighest).padding(12.dp, 8.dp),
     ) {
-        OneLine((if (s.answer) "✓ " else "") + s.name + if (s.mine) "（我选的）" else "")
-        Text(s.gain ?: "--", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+        OneLine((if (s.answer) "✓ " else "") + s.name)
+        Text((s.gain ?: "--") + if (s.mine) " · 我选的" else "", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
     }
 }
 

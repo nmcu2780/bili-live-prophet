@@ -56,6 +56,12 @@ fun fmtNum(v: Double) = fmt1(v).removeSuffix(".0")
 
 fun fmtSigned(v: Double) = if (v > 0) "+${fmtNum(v)}" else fmtNum(v)
 
+/** 保留两位小数 */
+fun fmt2(v: Double): String {
+    val t = (abs(v) * 100).roundToLong()
+    return "${if (v < 0 && t > 0) "-" else ""}${t / 100}.${pad((t % 100).toInt())}"
+}
+
 /** 千分位 */
 fun fmtInt(n: Long): String {
     val s = abs(n).toString().reversed().chunked(3).joinToString(",").reversed()
