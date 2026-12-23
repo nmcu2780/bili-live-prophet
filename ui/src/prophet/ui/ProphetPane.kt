@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -63,9 +62,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import prophet.core.LiveState
 import prophet.core.MarketException
+import prophet.core.Plugin
 import prophet.core.PvzView
 import prophet.core.Question
-import prophet.core.QuestionFilter
+import prophet.core.Room
 import prophet.core.Settings
 import prophet.core.Status
 import prophet.core.fmt1
@@ -126,7 +126,7 @@ fun actionsOf(graph: Graph) = object : ProphetActions {
 fun ProphetPane(graph: Graph, onLogin: () -> Unit) {
     val state by graph.engine.state.collectAsStateWithLifecycle()
     val settings by graph.engine.settings.collectAsStateWithLifecycle()
-    val version by graph.repo.version.collectAsStateWithLifecycle()
+    var levels by rememberSaveable { mutableStateOf(false) }
     val actions = remember(graph) { actionsOf(graph) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(state.room?.roomId, state.account) {
@@ -138,19 +138,18 @@ fun ProphetPane(graph: Graph, onLogin: () -> Unit) {
             }
         }
     }
-    val history by produceState(emptyList<Question>(), version, state.account, settings.showHistory) {
-        value = if (settings.showHistory) graph.repo.questions(state.account, QuestionFilter(mineOnly = true), 100) else emptyList()
-    }
-    ProphetContent(state, settings, history, actions, onLogin)
+    if (levels) return LevelPane(graph) { levels = false }
+    ProphetContent(state, settings, actions, onLogin, onLevels = { levels = true }, plugin = { p, room -> PluginCard(graph, p, room, settings) })
 }
 
 @Composable
 fun ProphetContent(
     state: LiveState,
     settings: Settings,
-    history: List<Question>,
     actions: ProphetActions,
     onLogin: () -> Unit,
+    onLevels: () -> Unit,
+    plugin: @Composable (Plugin, Room) -> Unit,
     clock: () -> Long = { nowSec() },
 ) {
     var switching by rememberSaveable { mutableStateOf(false) }
@@ -178,26 +177,23 @@ fun ProphetContent(
             }
             return@Column
         }
-        val shown = state.questions.mapTo(HashSet()) { it.id }
-        val past = history.filter { it.id !in shown }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             state.pvz?.let { view ->
-                item("pvz") { PvzCard(view, state.pvzMessage, actions) }
+                item("pvz") { PvzCard(view, state.pvzMessage, actions, onLevels) }
+            }
+            state.room?.let { room ->
+                val on = settings.plugins.filter { room.anchorId in settings.pluginInputs[it.name].orEmpty() }
+                items(on, { "plugin:${it.name}" }) { plugin(it, room) }
             }
             if (state.room != null && state.questions.none { !it.status.final }) {
                 item("empty") { Empty("当前主播暂无进行中的预言") }
             }
             items(state.questions, { it.id }) { q ->
                 QuestionCard(q, settings, state.busy, actions, clock, Modifier.animateItem())
-            }
-            if (settings.showHistory) {
-                item("history") { SectionTitle("预言历史") }
-                if (past.isEmpty()) item("no-history") { Empty("还没有预言历史") }
-                items(past, { "h${it.id}" }) { RecordCard(it, settings.coinMode, showAnchor = true) }
             }
         }
     }
@@ -356,7 +352,7 @@ private fun OptionButton(
 // ---------- PvZ 当前关卡 ----------
 
 @Composable
-fun PvzCard(view: PvzView, message: String, actions: ProphetActions) {
+fun PvzCard(view: PvzView, message: String, actions: ProphetActions, onLevels: () -> Unit) {
     val cur = view.current
     val focus = LocalFocusManager.current
     val links = LocalUriHandler.current
@@ -372,7 +368,10 @@ fun PvzCard(view: PvzView, message: String, actions: ProphetActions) {
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(20.dp), Arrangement.spacedBy(8.dp)) {
-            Text("PvZ 当前关卡", style = MaterialTheme.typography.titleMediumEmphasized)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("PvZ 当前关卡", Modifier.weight(1f), style = MaterialTheme.typography.titleMediumEmphasized)
+                TextButton(onLevels) { Text("关卡记录") }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     input, { input = it }, Modifier.weight(1f), singleLine = true, label = { Text("工坊关卡号") },

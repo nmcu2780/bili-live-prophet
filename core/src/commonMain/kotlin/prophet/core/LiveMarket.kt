@@ -17,6 +17,8 @@ data class LiveEntry(val live: LiveRoom, val questions: List<Question>) {
 
 data class LiveMarketState(
     val entries: List<LiveEntry> = emptyList(),
+    /** 搜到了、但没有在预言的直播间；只有搜索时才列 */
+    val idle: List<LiveRoom> = emptyList(),
     /** 这一轮查过多少个直播间 */
     val scanned: Int = 0,
     val scanning: Boolean = false,
@@ -26,8 +28,9 @@ data class LiveMarketState(
 /**
  * 直播市场：找出正在进行预言的直播间。
  * 平台没有这样的列表，只能一个个查：先查以前开过预言的主播，再按热度往下查正在直播的。
+ * 有 keyword 时改成查搜到的直播间。
  */
-class LiveMarket(private val market: Market, private val repo: Repository) {
+class LiveMarket(private val market: Market, private val repo: Repository, private val keyword: String = "") {
     private val _state = MutableStateFlow(LiveMarketState())
     val state: StateFlow<LiveMarketState> = _state.asStateFlow()
     private val running = Mutex()
@@ -45,7 +48,7 @@ class LiveMarket(private val market: Market, private val repo: Repository) {
             }
             _state.update { it.copy(scanning = true, message = "") }
             val rooms = nextRooms()
-            if (rooms.isEmpty()) _state.update { it.copy(message = "没有更多正在直播的直播间了") }
+            if (rooms.isEmpty()) _state.update { it.copy(message = if (keyword.isEmpty() || it.scanned > 0) "没有更多正在直播的直播间了" else "没搜到正在直播的直播间") }
             probeAll(rooms)
         } catch (e: MarketException) {
             _state.update { it.copy(message = "已停止查找：${e.message}") }
@@ -56,6 +59,11 @@ class LiveMarket(private val market: Market, private val repo: Repository) {
     }
 
     private suspend fun nextRooms(): List<LiveRoom> {
+        if (keyword.isNotEmpty()) {
+            val found = market.searchLive(keyword, page + 1)
+            page++
+            return found.filter { seen.add(it.room.roomId) }
+        }
         val known = if (page == 0) repo.marketRooms().let { if (it.isEmpty()) emptyList() else market.liveRooms(it) } else emptyList()
         val hot = market.browseLive(page + 1).sortedByDescending { TITLE.containsMatchIn(it.title) }
         page++
@@ -89,7 +97,8 @@ class LiveMarket(private val market: Market, private val repo: Repository) {
         _state.update { s ->
             val others = s.entries.filter { it.live.room.roomId != live.room.roomId }
             val entries = if (active.isEmpty()) others else others + LiveEntry(live, active.sortedBy { it.closeAt })
-            s.copy(entries = entries.sortedWith(compareByDescending<LiveEntry> { it.open }.thenByDescending { it.live.online }))
+            val idle = if (keyword.isEmpty()) emptyList() else s.idle.filter { it.room.roomId != live.room.roomId } + listOfNotNull(live.takeIf { active.isEmpty() })
+            s.copy(idle = idle, entries = entries.sortedWith(compareByDescending<LiveEntry> { it.open }.thenByDescending { it.live.online }))
         }
     }
 

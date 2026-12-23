@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -27,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import prophet.ui.BalanceBoard
+import prophet.ui.ALL
 import prophet.ui.LevelContent
 import prophet.ui.LiveMarketContent
 import prophet.ui.OfficialContent
@@ -38,13 +39,19 @@ import prophet.ui.PredictDetailContent
 import prophet.ui.ProphetActions
 import prophet.ui.ProphetContent
 import prophet.ui.ProphetTheme
-import prophet.ui.RecordList
+import prophet.ui.PlazaBoardContent
+import prophet.ui.PlazaSummary
+import prophet.ui.PluginContent
+import prophet.ui.PluginData
+import prophet.ui.Records
+import prophet.ui.RoomStat
 import prophet.ui.SettingsActions
 import prophet.ui.SettingsContent
 import prophet.ui.SettingsUi
 import prophet.ui.TotalBoard
 import prophet.ui.TotalData
-import prophet.core.BalancePoint
+import prophet.core.Plugin
+import prophet.core.PluginField
 import prophet.core.BetEvent
 import prophet.core.ChartRange
 import prophet.core.CoinMode
@@ -67,6 +74,9 @@ import prophet.core.Summary
 import prophet.core.TrackState
 import prophet.core.balanceView
 import prophet.core.bilibili.PlazaBet
+import prophet.core.bilibili.PlazaMine
+import prophet.core.bilibili.PlazaRecord
+import prophet.core.bilibili.PlazaRecordType
 import prophet.core.bilibili.PlazaDetail
 import prophet.core.bilibili.PlazaOption
 import prophet.core.bilibili.PlazaOrder
@@ -127,7 +137,7 @@ class ScreenshotTest {
 
     @Composable
     private fun Prophet(state: LiveState, settings: Settings) = MainFrame(Page.Prophet, true, {}) {
-        ProphetContent(state, settings, questions, actions, {})
+        ProphetContent(state, settings, actions, {}, {}, { p, room -> PluginContent(p, room, "张三", PluginData(listOf("胜率" to "51.5%", "段位" to null), now)) {} })
     }
 
     @Test
@@ -155,6 +165,11 @@ class ScreenshotTest {
         Prophet(state.copy(pvz = PvzView(PvzCurrent(22779, now - 900), level, 4)), settings)
     }
 
+    private val plugin = Plugin("战绩查询", "查主播的战绩", "昵称", "https://api.example.com/u?q={input}", fields = listOf(PluginField("胜率", "rate")))
+
+    @Test
+    fun 预言_自定义插件() = show("prophet-plugin") { Prophet(state, settings.addPlugin(plugin).setPlugin(plugin.name, 7, "张三")) }
+
     @Test
     fun 预言_未登录() = show("prophet-anonymous") { Prophet(LiveState(), Settings()) }
 
@@ -173,20 +188,33 @@ class ScreenshotTest {
         }
     }
 
+    private val mine = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))
+    private val records = Records(
+        questions.asReversed() + q("4", "这关能不能过？", listOf(22, 90), Status.Settled).copy(correct = 2, mine = 1, gain = -10, openAt = now - 90000),
+        Summary(4, 2, 1, 2, 1, 33),
+    ) {}
+
+    @Composable
+    private fun Total(onRoom: (String) -> Unit = {}) {
+        val s = Summary(101, 101, 40, 101, 59, 720)
+        MainFrame(Page.Board, true, {}) {
+            TotalBoard(
+                TotalData(
+                    balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32),
+                    listOf(
+                        RoomStat("示例主播", 320, s.copy(played = 68, wins = 41, gain = 612), "直播中 · 记录中"),
+                        RoomStat("另一个主播", 96, s.copy(played = 33, wins = 14, gain = -87), null),
+                        RoomStat("没参与过的主播", 12, Summary(), "未开播"),
+                    ) + (1..4).map { RoomStat("主播$it", it, Summary(), null) },
+                ),
+                ChartRange.Week, {}, mine, {}, onRoom, records, ALL, {}, CoinMode.People,
+            )
+        }
+    }
+
     @Test
     fun 总数据_点图看某个时刻() {
-        show("board-total") {
-            val s = Summary(101, 101, 40, 101, 59, 720)
-            MainFrame(Page.Board, true, {}) {
-                TotalBoard(
-                    TotalData(
-                        balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32),
-                        listOf("示例主播" to s.copy(played = 68, wins = 41, gain = 612), "另一个主播" to s.copy(played = 33, wins = 14, gain = -87)),
-                    ),
-                    ChartRange.Week,
-                ) {}
-            }
-        }
+        show("board-total") { Total() }
         compose.onNodeWithContentDescription("余额走势", substring = true).performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(600)
         shot("board-total-cursor")
@@ -199,13 +227,62 @@ class ScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h2600dp")
+    fun 总数据_称号说明和各直播间() {
+        var opened = ""
+        show("board-total-full") { Total { opened = it } }
+        compose.onNodeWithText("韭菜").assertDoesNotExist()
+        compose.onNodeWithText("称号").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("韭菜").assertExists()
+        shot("board-total-titles")
+        compose.onNodeWithText("主播4").assertDoesNotExist()
+        compose.onNodeWithText("展开全部 7 个直播间").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("主播4").assertExists()
+        compose.onNodeWithText("没参与过的主播").performClick()
+        assertEquals("没参与过的主播", opened)
+    }
+
+    @Test
+    fun 预测市场数据() {
+        val list = listOf(
+            PlazaRecord(1, "哪支队伍能取胜？", PlazaState.Settled, "863.4万", now - 9000, 45.5, listOf("甲队" to 65.5, "乙队" to -20.0)),
+            PlazaRecord(2, "谁能拿到年度第一？", PlazaState.Open, "221.8万", now + 9000, null, listOf("选手一" to null)),
+        )
+        show("board-plaza") {
+            MainFrame(Page.Board, true, {}) { PlazaBoardContent(mine, PlazaRecordType.All, list, false, "", {}, {}, {}, {}) { Text("详情${it.id}") } }
+        }
+        compose.onNodeWithText("谁能拿到年度第一？").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("详情2").assertExists()
+    }
+
+    @Test
     @Config(qualifiers = "w412dp-h1300dp")
     fun 直播市场() = show("market-live") {
         fun live(id: Long, name: String, title: String) = LiveRoom(Room(id, id, name), title, "", "", "怀旧游戏", 67840)
         val state = LiveMarketState(
-            listOf(LiveEntry(live(1, "示例主播", "今晚冲关"), questions.take(2)), LiveEntry(live(2, "另一个主播", "随便玩玩"), questions.subList(1, 2))), 99, false,
+            listOf(LiveEntry(live(1, "示例主播", "今晚冲关"), questions.take(2)), LiveEntry(live(2, "另一个主播", "随便玩玩"), questions.subList(1, 2))), scanned = 99,
         )
-        MainFrame(Page.Market, true, {}) { LiveMarketContent(state, CoinMode.People, {}, {}, {}) }
+        MainFrame(Page.Market, true, {}) { LiveMarketContent(state, CoinMode.People, "", false, {}, {}, {}, {}, {}) }
+    }
+
+    @Test
+    fun 直播市场_先筛已找到的再搜全部() {
+        fun live(id: Long, name: String, area: String) = LiveRoom(Room(id, id, name), "标题$id", "", "", area, 6784)
+        val state = LiveMarketState(listOf(LiveEntry(live(1, "示例主播", "怀旧游戏"), questions.take(1)), LiveEntry(live(2, "另一个主播", "网游"), questions.take(1))), listOf(live(3, "没预言的主播", "怀旧游戏")), 3)
+        var input by mutableStateOf("怀旧")
+        var searching by mutableStateOf(false)
+        show("market-filter") {
+            MainFrame(Page.Market, true, {}) { LiveMarketContent(state, CoinMode.People, input, searching, { input = it }, { searching = true }, {}, {}, {}) }
+        }
+        compose.onNodeWithText("示例主播").assertExists()
+        compose.onNodeWithText("另一个主播").assertDoesNotExist()
+        compose.onNodeWithText("搜索全部直播间").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        assertEquals(true, searching)
+        compose.onNodeWithText("搜到 3 个直播间，2 个在预言").assertExists()
     }
 
     @Test
@@ -246,21 +323,6 @@ class ScreenshotTest {
     }
 
     @Test
-    fun 记录() = show("board-records") {
-        MainFrame(Page.Board, true, {}) {
-            RecordList(
-                questions.asReversed() + q("4", "这关能不能过？", listOf(22, 90), Status.Settled).copy(correct = 2, mine = 1, gain = -10, openAt = now - 90000),
-                Summary(4, 2, 1, 2, 1, 33), CoinMode.Both, showAnchor = true, empty = "", onMore = {},
-            ) {}
-        }
-    }
-
-    @Test
-    fun 余额() = show("board-balance") {
-        BalanceBoard((0 until 20).map { BalancePoint(now - (20 - it) * 3000L, 3000 + it * 13 - (it % 4) * 30) })
-    }
-
-    @Test
     fun 关卡() = show("board-level") {
         val list = listOf(
             PvzSession(7, 22779, now - 900, now - 30, 4, PvzOutcome.Playing, level),
@@ -272,19 +334,42 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w412dp-h1500dp")
-    fun 设置() = show("settings") {
+    @Config(qualifiers = "w412dp-h1700dp")
+    fun 设置_添加插件要先看清楚() {
+        var saved = settings
         val none = object : SettingsActions {
             override fun login() = Unit
             override fun logout() = Unit
             override fun setBall(on: Boolean) = Unit
-            override fun update(change: (Settings) -> Settings) = Unit
+            override fun update(change: (Settings) -> Settings) {
+                saved = change(saved)
+            }
+
             override fun setPvz(anchorId: Long, on: Boolean) = Unit
+            override fun levels() = Unit
+            override suspend fun readPlugin(text: String) = plugin to ""
+            override fun openPluginFile(onText: (String?) -> Unit) = onText("{}")
             override fun export() = Unit
             override fun import() = Unit
             override fun clear() = Unit
         }
-        SettingsContent(SettingsUi(state, settings, true, StorageStats(1_340_000, 1520, 412, 230, 96), ""), none)
+        show("settings") {
+            SettingsContent(SettingsUi(state, settings.addPlugin(plugin.copy(name = "已有的插件")), true, StorageStats(1_340_000, 1520, 412, 230, 96), ""), none)
+        }
+        compose.onNodeWithText("显示预言历史").assertDoesNotExist()
+        fun click(text: String) {
+            compose.onNodeWithText(text).performClick()
+            compose.mainClock.advanceTimeBy(1000)
+        }
+        click("添加插件")
+        click("选文件")
+        click("下一步")
+        compose.onNodeWithText("会访问 api.example.com", substring = true).assertExists()
+        shot("settings-plugin")
+        assertEquals(0, saved.plugins.size)
+        click("添加")
+        assertEquals(listOf(plugin), saved.plugins)
+        compose.onNodeWithText("添加插件").assertExists()
     }
 
     @Test

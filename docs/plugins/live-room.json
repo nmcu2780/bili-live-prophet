@@ -1,0 +1,13 @@
+{
+  "name": "直播间信息",
+  "description": "当前直播间的标题、分区、关注数和开播时间",
+  "url": "https://api.live.bilibili.com/room/v1/Room/get_info?room_id={room}",
+  "link": "https://live.bilibili.com/{room}",
+  "refresh": 60,
+  "fields": [
+    { "label": "标题", "json": "data.title" },
+    { "label": "分区", "json": "data.area_name" },
+    { "label": "关注", "json": "data.attention", "suffix": " 人" },
+    { "label": "开播时间", "json": "data.live_time" }
+  ]
+}

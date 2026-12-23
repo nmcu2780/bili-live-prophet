@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import prophet.core.Engine
 import prophet.core.LiveMarket
 import prophet.core.Market
+import prophet.core.PluginSource
 import prophet.core.PvzScene
 import prophet.core.Repository
 import prophet.core.bilibili.BiliPlaza
@@ -81,6 +82,7 @@ class Graph(http: HttpClient, val repo: Repository, private val sessions: Sessio
     val qrLogin = QrLogin(http)
     val liveMarket = LiveMarket(market, repo)
     val plaza = BiliPlaza(http) { sessions.session }
+    val plugins = PluginSource(http)
 
     /** 设置读完之前不要启动任何东西 */
     val ready: Job = scope.launch { engine.start() }

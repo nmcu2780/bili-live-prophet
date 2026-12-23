@@ -157,6 +157,53 @@ class BilibiliTest {
     }
 
     @Test
+    fun 预测市场我的数据() = runTest {
+        val http = HttpClient(
+            MockEngine {
+                val u = it.url.toString()
+                respond(
+                    when {
+                        "mine/overview" in u -> """{"code":0,"data":{"balance":"unknown","half_year_profit":"-12.5","accuracy":-1}}"""
+                        "mine/coin/records" in u -> """{"code":0,"data":{"half_year_profit":-12.5,"total_cost":100,"total_award":"87.5","list":[]}}"""
+                        else -> {
+                            assertEquals("1", it.url.parameters["type"])
+                            """{"code":0,"data":{"page":{"num":2,"size":20,"total":21},"list":[
+                               {"predict_id":5,"title":"甲","show_status":3,"pool_coins":"863.4万","close_time":100,"answer_time":200,"total_profit":"-10","options":[{"opt_desc":"会","profit":-10}]},
+                               {"predict_id":6,"title":"乙","show_status":1,"pool_coins":12,"close_time":300,"total_profit":0,"options":[{"opt_desc":"不会","profit":0}]}]}}"""
+                        }
+                    },
+                )
+            },
+        )
+        val plaza = BiliPlaza(http) { session }
+        assertEquals(PlazaMine(null, -12.5, null, 100.0, 87.5), plaza.mine())
+        val r = plaza.records(PlazaRecordType.Settled, 2)
+        assertEquals(21, r.total)
+        assertEquals(PlazaRecord(5, "甲", PlazaState.Settled, "863.4万", 200, -10.0, listOf("会" to -10.0)), r.list[0])
+        // 没开奖的收益是 0，不能当成不赚不亏
+        assertEquals(PlazaRecord(6, "乙", PlazaState.Open, "12", 300, null, listOf("不会" to null)), r.list[1])
+    }
+
+    @Test
+    fun 搜索直播间() = runTest {
+        val (m, engine) = market {
+            if ("finger/spi" in it) """{"code":0,"data":{"b_3":"dev","b_4":"x"}}"""
+            else if ("page=2" in it) """{"code":0,"data":{"numResults":1}}"""
+            else """{"code":0,"data":{"result":[
+                {"roomid":100,"uid":7,"uname":"主播","title":"打<em class=\"keyword\">怀旧</em> A&amp;B","user_cover":"//i0/c.jpg","uface":"//i0/f.jpg","cate_name":"<em class=\"keyword\">怀旧</em>游戏","tags":"FC,<em class=\"keyword\">怀旧</em>","online":9,"live_status":1},
+                {"roomid":101,"uid":8,"live_status":0}]}}"""
+        }
+        val live = m.searchLive("怀旧", 1).single()
+        assertEquals(LiveRoom(room, "打怀旧 A&B", "https://i0/c.jpg", "https://i0/f.jpg", "怀旧游戏", 9, listOf("FC", "怀旧")), live)
+        assertEquals(emptyList(), m.searchLive("怀旧", 2))
+        // 设备编号只取一次
+        assertEquals(3, engine.requestHistory.size)
+        assertTrue("buvid3=dev" in engine.requestHistory[1].headers[HttpHeaders.Cookie]!!)
+        assertTrue(listOf("主", "100", "fc", "a&b", "怀旧游戏").all(live::matches))
+        assertTrue(!live.matches("别的"))
+    }
+
+    @Test
     fun 最近打开的直播间() = runTest {
         val (m, _) = market { """{"code":0,"data":{"cursor":{},"list":[{"title":"t","author_name":"主播","author_mid":7,"history":{"oid":100,"business":"live"},"view_at":1700}]}}""" }
         assertEquals(Watched(room, 1700), m.lastWatched())

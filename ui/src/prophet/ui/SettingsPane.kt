@@ -15,6 +15,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,10 +23,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
@@ -34,6 +37,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import prophet.core.CoinMode
 import prophet.core.LiveState
+import prophet.core.MarketException
+import prophet.core.Plugin
 import prophet.core.Settings
 import prophet.core.StorageStats
 import prophet.core.encode
@@ -58,6 +63,13 @@ interface SettingsActions {
     fun update(change: (Settings) -> Settings)
 
     fun setPvz(anchorId: Long, on: Boolean)
+
+    /** 打开 PvZ 的关卡记录 */
+    fun levels()
+
+    /** 粘贴的内容或网址；读不出来时返回原因 */
+    suspend fun readPlugin(text: String): Pair<Plugin?, String>
+    fun openPluginFile(onText: (String?) -> Unit)
     fun export()
     fun import()
     fun clear()
@@ -66,6 +78,7 @@ interface SettingsActions {
 @Composable
 fun SettingsPane(graph: Graph, onLogin: () -> Unit) {
     val engine = graph.engine
+    var levels by rememberSaveable { mutableStateOf(false) }
     val state by engine.state.collectAsStateWithLifecycle()
     val settings by engine.settings.collectAsStateWithLifecycle()
     val version by graph.repo.version.collectAsStateWithLifecycle()
@@ -84,6 +97,19 @@ fun SettingsPane(graph: Graph, onLogin: () -> Unit) {
             override fun setBall(on: Boolean) = overlay?.set(on) ?: Unit
             override fun update(change: (Settings) -> Settings) = run { engine.updateSettings(change) }
             override fun setPvz(anchorId: Long, on: Boolean) = run { engine.setPvzEnabled(anchorId, on) }
+            override fun levels() {
+                levels = true
+            }
+
+            override suspend fun readPlugin(text: String) = try {
+                graph.plugins.read(text) to ""
+            } catch (e: MarketException) {
+                null to e.message.orEmpty()
+            } catch (e: IllegalArgumentException) {
+                null to e.message.orEmpty()
+            }
+
+            override fun openPluginFile(onText: (String?) -> Unit) = files.open(onText)
             override fun export() = run {
                 val name = "bili-prophet-${localTime(nowSec()).date}.json"
                 val text = graph.repo.export().encode("${Clock.System.now()}")
@@ -103,6 +129,7 @@ fun SettingsPane(graph: Graph, onLogin: () -> Unit) {
             }
         }
     }
+    if (levels) return LevelPane(graph) { levels = false }
     SettingsContent(SettingsUi(state, settings, overlay?.on(), stats, dataMessage), actions)
 }
 
@@ -129,6 +156,7 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions) {
     val s = ui.settings
     val room = ui.state.room
     var clearing by rememberSaveable { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)),
         Arrangement.spacedBy(8.dp),
@@ -164,17 +192,23 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions) {
                 actions.update { it.copy(followWatched = on) }
             }
             SwitchRow("跳过下注确认", "点选项直接下注，小心误点", s.skipConfirm) { on -> actions.update { it.copy(skipConfirm = on) } }
-            SwitchRow("显示预言历史", "在当前预言下面列出我参与过的最近 100 条", s.showHistory) { on ->
-                actions.update { it.copy(showHistory = on) }
-            }
         }
 
-        Group("场景插件") {
+        Group("插件") {
+            Hint(room?.let { "开关只管当前直播间「${it.anchorName}」" } ?: "先选一个直播间，才能打开插件", Modifier.padding(top = 8.dp))
             SwitchRow(
-                "PvZ 杂交版（创意工坊关卡）",
-                (room?.let { "「${it.anchorName}」的直播间启用。" } ?: "先选一个直播间。") + "填关卡号后，从 pvzhe.com 取通关率等数据，每轮题目记下关卡和第几次尝试",
+                "PvZ 杂交版（创意工坊关卡）", "填关卡号后，从 pvzhe.com 取通关率等数据，每轮题目记下关卡和第几次尝试",
                 room != null && room.anchorId in s.pvzAnchors, enabled = room != null,
             ) { on -> room?.let { actions.setPvz(it.anchorId, on) } }
+            TextButton(actions::levels) { Text("关卡记录") }
+            s.plugins.forEach { p ->
+                SwitchRow(
+                    p.name, listOf(p.description, "数据来自 ${p.host}").filter { it.isNotEmpty() }.joinToString(" · "),
+                    room != null && room.anchorId in s.pluginInputs[p.name].orEmpty(), enabled = room != null,
+                ) { on -> room?.let { r -> actions.update { it.setPlugin(p.name, r.anchorId, if (on) "" else null) } } }
+                TextButton({ actions.update { it.removePlugin(p.name) } }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            }
+            if (adding) AddPlugin(s, actions) { adding = false } else FilledTonalButton({ adding = true }) { Text("添加插件") }
         }
 
         Group("数据") {
@@ -203,5 +237,59 @@ fun SettingsContent(ui: SettingsUi, actions: SettingsActions) {
             title = { Text("清空数据") },
             text = { Text("删除本机的预言历史、直播间记录、余额快照和关卡记录，设置和追踪列表保留。不能撤销。") },
         )
+    }
+}
+
+private const val PLUGIN_DOCS = "https://github.com/nmcu2780/bili-live-prophet/blob/main/docs/plugins.md"
+
+/** 先读出来给用户看清楚会访问哪个网站，确认了才添加 */
+@Composable
+private fun AddPlugin(settings: Settings, actions: SettingsActions, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val links = LocalUriHandler.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var plugin by remember { mutableStateOf<Plugin?>(null) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    fun read() {
+        if (busy || text.isBlank()) return
+        scope.launch {
+            busy = true
+            error = ""
+            val (p, reason) = actions.readPlugin(text)
+            plugin = p
+            error = reason
+            busy = false
+        }
+    }
+    val p = plugin
+    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+        if (p == null) {
+            OutlinedTextField(
+                text, { text = it }, Modifier.fillMaxWidth(), label = { Text("插件内容或网址") }, maxLines = 6, isError = error.isNotEmpty(),
+            )
+            if (error.isNotEmpty()) Hint(error, color = MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton({ actions.openPluginFile { if (it == null) error = "读不了这个文件" else text = it } }) { Text("选文件") }
+                TextButton({ links.openUri(PLUGIN_DOCS) }) { Text("怎么写插件") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(::read, enabled = text.isNotBlank() && !busy) { Text(if (busy) "正在读取…" else "下一步") }
+                TextButton(onClose) { Text("取消") }
+            }
+        } else {
+            Text(p.name, style = MaterialTheme.typography.titleMedium)
+            if (p.description.isNotEmpty()) Text(p.description)
+            Text("会访问 ${p.host}，每 ${p.refresh} 秒取一次，显示：${p.fields.joinToString("、") { it.label }}")
+            if (p.input.isNotEmpty()) Text("你填的「${p.input}」会发给这个网站。")
+            Hint("不会带上 B 站登录信息。添加后要给直播间打开才会用。")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({
+                    actions.update { it.addPlugin(p) }
+                    onClose()
+                }) { Text(if (settings.plugins.any { it.name == p.name }) "更新" else "添加") }
+                TextButton({ plugin = null }) { Text("返回") }
+            }
+        }
     }
 }

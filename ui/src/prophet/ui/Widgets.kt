@@ -155,6 +155,23 @@ fun Signed(n: Int, modifier: Modifier = Modifier, suffix: String = "") {
     )
 }
 
+@Composable
+fun Signed(v: Double, modifier: Modifier = Modifier, suffix: String = "") {
+    Text(
+        fmtSigned(v) + suffix, modifier,
+        color = LocalMeaning.current.signed(v.compareTo(0.0), MaterialTheme.colorScheme.onSurfaceVariant), fontWeight = FontWeight.Bold,
+    )
+}
+
+/** 子页面的标题栏 */
+@Composable
+fun BackRow(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        IconAction(Icons.Back, "返回", onBack)
+        Text(title, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** 按天分隔 */
 @Composable
 fun DayDivider(time: Long, now: Long) {

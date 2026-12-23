@@ -51,6 +51,11 @@ fun fmt1(v: Double): String {
     return "${if (v < 0 && t > 0) "-" else ""}${t / 10}.${t % 10}"
 }
 
+/** 最多一位小数，整数不带小数点 */
+fun fmtNum(v: Double) = fmt1(v).removeSuffix(".0")
+
+fun fmtSigned(v: Double) = if (v > 0) "+${fmtNum(v)}" else fmtNum(v)
+
 /** 千分位 */
 fun fmtInt(n: Long): String {
     val s = abs(n).toString().reversed().chunked(3).joinToString(",").reversed()

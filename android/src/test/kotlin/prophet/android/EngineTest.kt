@@ -73,6 +73,8 @@ private class FakeMarket : Market {
     var hot = listOf<LiveRoom>()
     override suspend fun browseLive(page: Int) = hot.chunked(2).getOrElse(page - 1) { emptyList() }
 
+    var found = listOf<LiveRoom>()
+    override suspend fun searchLive(keyword: String, page: Int) = if (page == 1) found else emptyList()
     override suspend fun lastWatched() = watched
     override suspend fun fetchRoom(room: Room): RoomSnapshot {
         fetches++
@@ -309,6 +311,28 @@ class EngineTest {
         assertEquals(listOf(100L), found())
         // 找到过的记住了，下次先查
         assertEquals(setOf(100L, 300L, 400L), e.repo.marketRooms().map { it.roomId }.toSet())
+    }
+
+    @Test
+    fun 直播市场搜索列出没在预言的() = runTest(UnconfinedTestDispatcher()) {
+        val e = env()
+        market.found = listOf(liveOf(ROOM), liveOf(OTHER))
+        market.hot = listOf(liveOf(Room(300, 9, "丙")))
+        market.byRoom = mapOf(100L to listOf(open))
+        val live = LiveMarket(market, e.repo, "主播")
+        live.scan(restart = true)
+        assertEquals(listOf(100L), live.state.value.entries.map { it.live.room.roomId })
+        assertEquals(listOf(200L), live.state.value.idle.map { it.room.roomId })
+        // 刷新时预言结束了，挪到下面去，不会两边都有
+        market.byRoom = emptyMap()
+        live.refresh()
+        assertEquals(emptyList<Any>(), live.state.value.entries)
+        assertEquals(listOf(200L, 100L), live.state.value.idle.map { it.room.roomId })
+
+        market.found = emptyList()
+        val none = LiveMarket(market, e.repo, "没有的")
+        none.scan(restart = true)
+        assertEquals("没搜到正在直播的直播间", none.state.value.message)
     }
 
     @Test

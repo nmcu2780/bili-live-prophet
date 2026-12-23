@@ -3,7 +3,15 @@ package prophet.core
 data class RoomSnapshot(val questions: List<Question>, val balance: Int?)
 
 /** 正在直播的直播间 */
-data class LiveRoom(val room: Room, val title: String, val cover: String, val face: String, val area: String, val online: Int)
+data class LiveRoom(
+    val room: Room, val title: String, val cover: String, val face: String, val area: String, val online: Int,
+    /** 主播自己写的标签；只有搜索接口给 */
+    val tags: List<String> = emptyList(),
+) {
+    /** 主播名、标题、房间号、分区或标签里有 text */
+    fun matches(text: String) =
+        (listOf(room.anchorName, title, "${room.roomId}", area) + tags).any { it.contains(text.trim(), ignoreCase = true) }
+}
 
 /** 账号最近打开过的直播间；at：打开的时间（秒） */
 data class Watched(val room: Room, val at: Long)
@@ -27,6 +35,9 @@ interface Market {
 
     /** 全站正在直播的，按热度；page 从 1 开始，没有更多时为空 */
     suspend fun browseLive(page: Int): List<LiveRoom>
+
+    /** 按主播名、标题、房间号、分区和标签搜正在直播的；page 从 1 开始 */
+    suspend fun searchLive(keyword: String, page: Int): List<LiveRoom>
 
     /** 当前账号最近打开的直播间；没有返回 null */
     suspend fun lastWatched(): Watched?

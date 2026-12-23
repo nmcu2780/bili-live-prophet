@@ -55,10 +55,10 @@ internal val json = Json {
 }
 
 /** 像网页一样的请求头，带上登录 Cookie */
-internal fun HttpRequestBuilder.browser(session: BiliSession?) {
+internal fun HttpRequestBuilder.browser(session: BiliSession?, extra: Map<String, String> = emptyMap()) {
     header(HttpHeaders.UserAgent, USER_AGENT)
     header(HttpHeaders.Referrer, "https://live.bilibili.com/")
-    val cookies = session?.cookies.orEmpty()
+    val cookies = session?.cookies.orEmpty() + extra
     if (cookies.isNotEmpty()) header(HttpHeaders.Cookie, cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
 }
 
@@ -200,6 +200,39 @@ private data class RoomPage(val list: List<Item>? = null) {
 }
 
 @Serializable
+private data class DeviceId(@SerialName("b_3") val buvid3: String)
+
+@Serializable
+private data class SearchPage(val result: List<Item>? = null) {
+    @Serializable
+    data class Item(
+        val roomid: Long,
+        val uid: Long,
+        val uname: String = "",
+        val title: String = "",
+        @SerialName("user_cover") val cover: String = "",
+        @SerialName("cover") val keyframe: String = "",
+        @SerialName("uface") val face: String = "",
+        @SerialName("cate_name") val area: String = "",
+        val tags: String = "",
+        val online: Int = 0,
+        @SerialName("live_status") val liveStatus: Int = 0,
+    ) {
+        fun toLive() = LiveRoom(
+            Room(roomid, uid, plain(uname)), plain(title), https(cover.ifEmpty { keyframe }), https(face), plain(area), online,
+            plain(tags).split(',').filter { it.isNotBlank() },
+        )
+    }
+}
+
+private val EM = Regex("</?em[^>]*>")
+
+/** 搜索结果里命中的字用 em 标签包着，特殊字符是转义过的 */
+private fun plain(s: String) = s.replace(EM, "").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+
+private fun https(url: String) = if (url.startsWith("//")) "https:$url" else url
+
+@Serializable
 private data class WatchHistory(val list: List<Item>? = null) {
     @Serializable
     data class Item(
@@ -264,6 +297,22 @@ class BilibiliMarket(
             "platform" to "web", "parent_area_id" to 0, "area_id" to 0, "sort_type" to "online", "page" to page, "page_size" to 99,
         ).decode()
         return data.list.orEmpty().map { LiveRoom(Room(it.roomid, it.uid, it.uname), it.title, it.cover, it.face, it.area, it.online) }
+    }
+
+    /** 搜索接口要有设备编号才给查 */
+    private var buvid: String? = null
+
+    override suspend fun searchLive(keyword: String, page: Int): List<LiveRoom> {
+        val id = buvid ?: api("$MAIN/x/frontend/finger/spi").decode<DeviceId>().buvid3.also { buvid = it }
+        val data: SearchPage = network {
+            http.get("$MAIN/x/web-interface/search/type") {
+                browser(session(), mapOf("buvid3" to id))
+                parameter("search_type", "live_room")
+                parameter("keyword", keyword)
+                parameter("page", page)
+            }
+        }.data().decode()
+        return data.result.orEmpty().filter { it.liveStatus == 1 }.map { it.toLive() }
     }
 
     override suspend fun lastWatched(): Watched? {

@@ -21,11 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import prophet.core.CoinMode
 import prophet.core.LiveEntry
+import prophet.core.LiveMarket
 import prophet.core.LiveMarketState
 import prophet.core.LiveRoom
 import prophet.core.MarketException
@@ -107,33 +111,42 @@ private fun Picture(url: String, w: Int, h: Int, label: String?, modifier: Modif
 
 @Composable
 private fun LivePane(graph: Graph, onProphet: () -> Unit, onLeave: () -> Unit) {
-    val state by graph.liveMarket.state.collectAsStateWithLifecycle()
+    var input by rememberSaveable { mutableStateOf("") }
+    // 正在看这个词的搜索结果；空着就是普通列表
+    var keyword by rememberSaveable { mutableStateOf("") }
+    val live = remember(keyword) { if (keyword.isEmpty()) graph.liveMarket else LiveMarket(graph.market, graph.repo, keyword) }
+    val state by live.state.collectAsStateWithLifecycle()
     val engine by graph.engine.state.collectAsStateWithLifecycle()
     val settings by graph.engine.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(engine.account) {
+    LaunchedEffect(engine.account, live) {
         if (engine.account == 0L) return@LaunchedEffect
         // 离开这一页就停；回来时接着更新已经找到的
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (state.scanned == 0) graph.liveMarket.scan(restart = true)
+            if (live.state.value.scanned == 0) live.scan(restart = true)
             while (true) {
                 delay(20_000)
-                graph.liveMarket.refresh()
+                live.refresh()
             }
         }
     }
     if (engine.account == 0L) return Empty("登录 B 站后才能查直播间的预言")
     LiveMarketContent(
-        state, settings.coinMode,
-        onScan = { restart -> scope.launch { graph.liveMarket.scan(restart) } },
-        onEnter = { live ->
-            graph.scope.launch { graph.engine.openRoom(live.room) }
-            graph.platform.open(biliLiveLink(live.room.roomId), "https://live.bilibili.com/${live.room.roomId}")
+        state, settings.coinMode, input, searching = keyword.isNotEmpty(),
+        onInput = {
+            input = it
+            if (it.isBlank()) keyword = ""
+        },
+        onSearch = { keyword = input.trim() },
+        onScan = { restart -> scope.launch { live.scan(restart) } },
+        onEnter = {
+            graph.scope.launch { graph.engine.openRoom(it.room) }
+            graph.platform.open(biliLiveLink(it.room.roomId), "https://live.bilibili.com/${it.room.roomId}")
             onLeave()
         },
-        onProphet = { live ->
-            graph.scope.launch { graph.engine.openRoom(live.room) }
+        onProphet = {
+            graph.scope.launch { graph.engine.openRoom(it.room) }
             onProphet()
         },
     )
@@ -141,7 +154,7 @@ private fun LivePane(graph: Graph, onProphet: () -> Unit, onLeave: () -> Unit) {
 
 @Composable
 fun LiveMarketContent(
-    state: LiveMarketState, mode: CoinMode, onScan: (restart: Boolean) -> Unit, onEnter: (LiveRoom) -> Unit, onProphet: (LiveRoom) -> Unit,
+    state: LiveMarketState, mode: CoinMode, input: String, searching: Boolean, onInput: (String) -> Unit, onSearch: () -> Unit, onScan: (restart: Boolean) -> Unit, onEnter: (LiveRoom) -> Unit, onProphet: (LiveRoom) -> Unit,
 ) {
     val now by produceState(nowSec()) {
         while (true) {
@@ -149,25 +162,50 @@ fun LiveMarketContent(
             value = nowSec()
         }
     }
+    val focus = LocalFocusManager.current
+    // 还没按搜索时，先在已经找到的里面筛
+    val filtering = !searching && input.isNotBlank()
+    val entries = if (filtering) state.entries.filter { it.live.matches(input) } else state.entries
+    fun search() {
+        focus.clearFocus()
+        if (input.isNotBlank()) onSearch()
+    }
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item("status") {
+        item("search") {
+            OutlinedTextField(
+                input, onInput, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
+                placeholder = { Text("主播名、标题、房间号或标签") }, leadingIcon = { Icon(Icons.Search, null) },
+                trailingIcon = if (input.isEmpty()) null else ({ IconAction(Icons.Close, "清除") { onInput("") } }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
+            )
+        }
+        if (filtering) item("search-all") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("已经找到的里面有 ${entries.size} 个符合", Modifier.weight(1f))
+                FilledTonalButton(::search) { Text("搜索全部直播间") }
+            }
+        } else item("status") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Hint(
-                    (if (state.scanning) "正在查找，" else "") + "查了 ${state.scanned} 个直播间，找到 ${state.entries.size} 个在预言",
+                    (if (state.scanning) "正在查找，" else "") + (if (searching) "搜到 ${state.scanned} 个直播间，${state.entries.size} 个在预言" else "查了 ${state.scanned} 个直播间，找到 ${state.entries.size} 个在预言"),
                     Modifier.weight(1f),
                 )
                 if (state.scanning) LoadingIndicator(Modifier.size(40.dp)) else TextButton({ onScan(true) }) { Text("重新找") }
             }
             if (state.message.isNotEmpty()) Hint(state.message, color = MaterialTheme.colorScheme.error)
         }
-        items(state.entries, { it.live.room.roomId }) { LiveCard(it, mode, now, onEnter, onProphet, Modifier.animateItem()) }
-        if (state.entries.isEmpty() && !state.scanning) item("empty") { Empty("这批直播间里没有正在进行的预言") }
-        if (!state.scanning && state.scanned > 0) item("more") {
+        items(entries, { it.live.room.roomId }) { LiveCard(it, mode, now, onEnter, onProphet, Modifier.animateItem()) }
+        if (entries.isEmpty() && !state.scanning) item("empty") { Empty(if (filtering) "已经找到的里面没有符合的" else "这批直播间里没有正在进行的预言") }
+        if (state.idle.isNotEmpty() && !filtering) {
+            item("idle") { SectionTitle("没有在预言的") }
+            items(state.idle, { "idle:${it.room.roomId}" }) { IdleCard(it, onEnter, onProphet) }
+        }
+        if (!state.scanning && state.scanned > 0 && !filtering) item("more") {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 FilledTonalButton({ onScan(false) }) { Text("继续找下一批") }
-                Hint("B 站没有预言直播间的列表，只能按热度一个个查", Modifier.padding(top = 8.dp))
+                if (!searching) Hint("B 站没有预言直播间的列表，只能按热度一个个查", Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -203,6 +241,21 @@ private fun LiveCard(
                 FilledTonalButton({ onProphet(live) }, Modifier.weight(1f)) { Text("看预言") }
             }
         }
+    }
+}
+
+@Composable
+private fun IdleCard(live: LiveRoom, onEnter: (LiveRoom) -> Unit, onProphet: (LiveRoom) -> Unit) = Card(
+    { onEnter(live) }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+    colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
+) {
+    Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Picture(live.face, 96, 96, null, Modifier.size(40.dp).clip(CircleShape))
+        Column(Modifier.weight(1f)) {
+            OneLine(live.room.anchorName)
+            Hint(listOf(live.title, live.area).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        TextButton({ onProphet(live) }) { Text("看预言") }
     }
 }
 
@@ -284,7 +337,7 @@ internal fun OfficialPane(graph: Graph, onLeave: () -> Unit) {
         onState = { s -> query = query.copy(state = s, order = if (query.order == PlazaOrder.Closing && s > PlazaState.Open) PlazaOrder.Hot else query.order) },
         onOrder = { query = query.copy(order = it) },
         onTopic = { query = query.copy(topic = it, state = PlazaState.All) },
-        detail = { PredictDetail(graph, it, onLeave) },
+        detail = { PredictDetail(graph, it.id, onLeave) },
         onMore = { if (error.isEmpty()) load() },
         onRetry = ::load,
     )
@@ -393,7 +446,7 @@ private fun OptionBar(o: PlazaOption, i: Int, selected: Boolean, onClick: (() ->
 
 /** 展开的那道预测：取详情、估收益、投注 */
 @Composable
-private fun PredictDetail(graph: Graph, p: PlazaPredict, onLeave: () -> Unit) {
+internal fun PredictDetail(graph: Graph, id: Long, onLeave: () -> Unit) {
     val plaza = graph.plaza
     var detail by remember { mutableStateOf<PlazaDetail?>(null) }
     var option by remember { mutableStateOf<Int?>(null) }
@@ -405,7 +458,7 @@ private fun PredictDetail(graph: Graph, p: PlazaPredict, onLeave: () -> Unit) {
 
     suspend fun reload() {
         try {
-            detail = plaza.detail(p.id)
+            detail = plaza.detail(id)
         } catch (e: MarketException) {
             message = listOf(message, "取详情失败：${e.message}").filter { it.isNotEmpty() }.joinToString("\n")
         }
@@ -419,7 +472,7 @@ private fun PredictDetail(graph: Graph, p: PlazaPredict, onLeave: () -> Unit) {
         // 等手停下来再问
         delay(300)
         estimate = try {
-            plaza.estimate(p.id, o, amount)
+            plaza.estimate(id, o, amount)
         } catch (_: MarketException) {
             null
         }
@@ -443,7 +496,7 @@ private fun PredictDetail(graph: Graph, p: PlazaPredict, onLeave: () -> Unit) {
                 // 收起或离开也要把这一注做完
                 graph.scope.launch {
                     message = try {
-                        plaza.bet(p.id, o, amount)
+                        plaza.bet(id, o, amount)
                         "已投 $amount 硬币，等待开奖"
                     } catch (e: MarketException) {
                         // 没有错误码是网络问题：请求可能已经到了，不能让人直接重投
@@ -457,7 +510,7 @@ private fun PredictDetail(graph: Graph, p: PlazaPredict, onLeave: () -> Unit) {
             }
         },
         onApp = {
-            val url = BiliPlaza.url(p.id)
+            val url = BiliPlaza.url(id)
             graph.platform.open(biliBrowserLink(url), url)
             onLeave()
         },
@@ -520,10 +573,7 @@ fun PredictDetailContent(
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Hint("${d.options.find { it.index == b.option }?.name.orEmpty()} · 投 ${b.coins} 硬币", Modifier.weight(1f))
                     val gain = b.gain
-                    if (gain == null) Hint("开奖后结算") else Text(
-                        (if (gain > 0) "+" else "") + fmt1(gain), color = LocalMeaning.current.signed(gain.compareTo(0.0), Color.Unspecified),
-                        fontWeight = FontWeight.Bold,
-                    )
+                    if (gain == null) Hint("开奖后结算") else Signed(gain)
                 }
             }
         }
