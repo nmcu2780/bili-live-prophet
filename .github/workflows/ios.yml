@@ -1,0 +1,68 @@
+# 没有 iOS 设备，全靠这里：在模拟器里跑测试、逐页截图，再打一个没签名的 ipa 给人自签安装
+name: ios
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: ios-${{ hashFiles('gradle/libs.versions.toml', '**/*.gradle.kts') }}
+      - run: brew install xcodegen
+      - name: 核心逻辑测试（模拟器）
+        run: ./gradlew :core:iosSimulatorArm64Test
+      - name: 模拟器版
+        run: |
+          cd ios && xcodegen
+          xcodebuild -project Prophet.xcodeproj -scheme Prophet -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+      - name: 逐页截图
+        run: |
+          set -x
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id"
+          xcrun simctl install "$id" ios/build/dd/Build/Products/Debug-iphonesimulator/Prophet.app
+          mkdir -p shots
+          for page in Prophet Board Market Settings; do
+            xcrun simctl launch --terminate-running-process "$id" io.github.nmcu2780.prophet -page $page
+            sleep 12
+            xcrun simctl io "$id" screenshot shots/$page.png
+            # 启动后退出了就算失败
+            xcrun simctl spawn "$id" launchctl list | grep -q io.github.nmcu2780.prophet || { echo "$page 页闪退" | tee -a shots/crashed.txt; }
+          done
+          cp ~/Library/Logs/DiagnosticReports/Prophet* shots/ 2>/dev/null || true
+          test ! -e shots/crashed.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+      - name: 真机版
+        run: |
+          cd ios
+          xcodebuild -project Prophet.xcodeproj -scheme Prophet -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload && cp -R build/dd/Build/Products/Release-iphoneos/Prophet.app Payload/
+          zip -qry Prophet-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prophet-unsigned
+          path: ios/Prophet-unsigned.ipa

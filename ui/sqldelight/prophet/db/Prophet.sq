@@ -1,0 +1,206 @@
+CREATE TABLE question (
+  id TEXT NOT NULL PRIMARY KEY,
+  anchor_id INTEGER NOT NULL,
+  room_id INTEGER NOT NULL,
+  anchor_name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  -- JSON 数组
+  options TEXT NOT NULL,
+  counts TEXT,
+  ticket INTEGER NOT NULL,
+  status INTEGER NOT NULL,
+  correct INTEGER NOT NULL,
+  open_at INTEGER NOT NULL,
+  close_at INTEGER NOT NULL,
+  settled_at INTEGER NOT NULL,
+  time INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX question_time ON question(time);
+CREATE INDEX question_anchor ON question(anchor_name, time);
+
+-- 某个账号在某道题上的选择和收益
+CREATE TABLE bet (
+  account INTEGER NOT NULL,
+  question_id TEXT NOT NULL,
+  mine INTEGER NOT NULL,
+  gain INTEGER,
+  PRIMARY KEY (account, question_id)
+) WITHOUT ROWID;
+
+CREATE TABLE sample (
+  question_id TEXT NOT NULL,
+  t INTEGER NOT NULL,
+  counts TEXT NOT NULL,
+  PRIMARY KEY (question_id, t)
+) WITHOUT ROWID;
+
+CREATE TABLE balance (
+  account INTEGER NOT NULL,
+  t INTEGER NOT NULL,
+  v INTEGER NOT NULL,
+  PRIMARY KEY (account, t)
+) WITHOUT ROWID;
+
+CREATE TABLE pvz_snap (
+  level INTEGER NOT NULL,
+  t INTEGER NOT NULL,
+  plays INTEGER NOT NULL,
+  completions INTEGER NOT NULL,
+  failures INTEGER NOT NULL,
+  abandons INTEGER NOT NULL,
+  PRIMARY KEY (level, t)
+) WITHOUT ROWID;
+
+CREATE TABLE pvz_tag (
+  question_id TEXT NOT NULL PRIMARY KEY,
+  anchor_id INTEGER NOT NULL,
+  json TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX pvz_tag_anchor ON pvz_tag(anchor_id);
+
+-- 设置、当前关卡、关卡资料
+CREATE TABLE kv (
+  k TEXT NOT NULL PRIMARY KEY,
+  v TEXT NOT NULL
+) WITHOUT ROWID;
+
+putQuestion:
+INSERT OR REPLACE INTO question VALUES ?;
+
+putBet:
+INSERT OR REPLACE INTO bet VALUES ?;
+
+findQuestion:
+SELECT q.*, b.mine, b.gain FROM question q
+LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
+WHERE q.id = :id;
+
+questions:
+SELECT q.*, b.mine, b.gain FROM question q
+LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
+WHERE q.time >= :from AND q.time < :to
+  AND (:anchor IS NULL OR q.anchor_name = :anchor)
+  AND (:mineOnly = 0 OR b.mine > 0)
+ORDER BY q.time DESC, q.id DESC
+LIMIT :limit OFFSET :offset;
+
+summary:
+SELECT
+  COUNT(*) AS total,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 THEN 1 ELSE 0 END) AS decided,
+  SUM(CASE WHEN q.status = 3 AND q.correct = 1 THEN 1 ELSE 0 END) AS first_wins,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 AND b.mine > 0 THEN 1 ELSE 0 END) AS played,
+  SUM(CASE WHEN q.status = 3 AND q.correct > 0 AND b.mine = q.correct THEN 1 ELSE 0 END) AS wins,
+  SUM(CASE WHEN q.status = 3 THEN b.gain ELSE 0 END) AS gain,
+  MIN(q.time) AS first_time
+FROM question q
+LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
+WHERE q.time >= :from AND q.time < :to
+  AND (:anchor IS NULL OR q.anchor_name = :anchor)
+  AND (:mineOnly = 0 OR b.mine > 0);
+
+anchors:
+SELECT q.anchor_name, COUNT(*) AS count, MAX(q.time) AS last FROM question q
+LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
+WHERE :mineOnly = 0 OR b.mine > 0
+GROUP BY q.anchor_name
+ORDER BY last DESC;
+
+unresolved:
+SELECT q.*, b.mine, b.gain FROM question q
+LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
+WHERE q.time >= :since AND q.anchor_id = :anchorId AND q.status < 3;
+
+seenRooms:
+SELECT room_id, anchor_id, anchor_name, MAX(time) AS last FROM question
+WHERE anchor_id > 0 AND room_id > 0
+GROUP BY anchor_id
+ORDER BY last DESC
+LIMIT 50;
+
+bets:
+SELECT q.settled_at, b.gain, q.ticket FROM bet b
+JOIN question q ON q.id = b.question_id
+WHERE b.account = :account AND q.status = 3 AND q.settled_at > 0 AND b.gain IS NOT NULL
+ORDER BY q.settled_at;
+
+results:
+SELECT id, correct FROM question WHERE id IN ? AND status = 3 AND correct > 0;
+
+putSample:
+INSERT OR REPLACE INTO sample VALUES ?;
+
+samples:
+SELECT * FROM sample WHERE question_id = ? ORDER BY t;
+
+putBalance:
+INSERT OR REPLACE INTO balance VALUES ?;
+
+balances:
+SELECT t, v FROM balance WHERE account = ? ORDER BY t;
+
+lastBalance:
+SELECT v FROM balance WHERE account = ? ORDER BY t DESC LIMIT 1;
+
+putSnap:
+INSERT OR REPLACE INTO pvz_snap VALUES ?;
+
+snaps:
+SELECT * FROM pvz_snap WHERE level = ? AND t >= ? AND t <= ? ORDER BY t;
+
+lastSnap:
+SELECT * FROM pvz_snap WHERE level = ? ORDER BY t DESC LIMIT 1;
+
+putTag:
+INSERT OR REPLACE INTO pvz_tag VALUES ?;
+
+removeTag:
+DELETE FROM pvz_tag WHERE question_id = ?;
+
+tags:
+SELECT json FROM pvz_tag WHERE :anchorId IS NULL OR anchor_id = :anchorId;
+
+putKv:
+INSERT OR REPLACE INTO kv VALUES (?, ?);
+
+getKv:
+SELECT v FROM kv WHERE k = ?;
+
+removeKv:
+DELETE FROM kv WHERE k = ?;
+
+kvPrefix:
+SELECT * FROM kv WHERE k LIKE :prefix || '%';
+
+counts:
+SELECT
+  (SELECT COUNT(*) FROM question) AS questions,
+  (SELECT COUNT(*) FROM bet WHERE account = :account AND mine > 0) AS mine,
+  (SELECT COUNT(*) FROM balance WHERE account = :account) AS balances,
+  (SELECT COUNT(*) FROM pvz_tag) AS tags;
+
+allQuestions:
+SELECT * FROM question;
+allBets:
+SELECT * FROM bet;
+allSamples:
+SELECT * FROM sample ORDER BY question_id, t;
+allBalances:
+SELECT * FROM balance ORDER BY account, t;
+allSnaps:
+SELECT * FROM pvz_snap ORDER BY level, t;
+
+clearQuestions:
+DELETE FROM question;
+clearBets:
+DELETE FROM bet;
+clearSamples:
+DELETE FROM sample;
+clearBalances:
+DELETE FROM balance;
+clearSnaps:
+DELETE FROM pvz_snap;
+clearTags:
+DELETE FROM pvz_tag;
+clearPvzKv:
+DELETE FROM kv WHERE k LIKE 'pvz:%';

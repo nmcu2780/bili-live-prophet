@@ -1,0 +1,205 @@
+package prophet.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import prophet.core.CoinMode
+import prophet.core.Question
+import prophet.core.Status
+import prophet.core.dayLabel
+import prophet.core.fmtShort
+import prophet.core.fmtSigned
+import prophet.core.fmtStake
+import prophet.core.pct
+
+@Composable
+fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick) { Icon(icon, label) }
+}
+
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Text(text, modifier, color = color, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+}
+
+@Composable
+fun Empty(text: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), Alignment.Center) { Hint(text) }
+}
+
+/** 单选：一排相连的按钮，放不下时可以横向滚动 */
+@Composable
+fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
+    Row(
+        modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        options.forEachIndexed { i, (value, label) ->
+            ToggleButton(
+                checked = value == selected,
+                onCheckedChange = { onSelect(value) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, summary: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Hint(summary)
+        }
+        Switch(checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/**
+ * 数量条：上面一行是各部分的数字和占比，下面按比例分段。投注人数、左胜 / 右胜、押对 / 押错都用它。
+ * 两部分时数字分列两端，更多部分时依次排开。
+ */
+@Composable
+fun StakeBar(values: List<Int>, texts: List<String> = values.map { "$it" }, labels: List<String>? = null) {
+    val total = values.sum()
+    val shares = values.map { if (total == 0) 100 / values.size else pct(it, total) }
+    val colors = LocalMeaning.current
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            values.indices.forEach { i ->
+                val number: @Composable () -> Unit = {
+                    Text(
+                        texts[i], color = colors.side(i + 1), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                val note: @Composable (List<String>) -> Unit = { Hint(it.joinToString(" ")) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (values.size == 2 && i == 1) {
+                        note(listOf("${shares[i]}%"))
+                        number()
+                        labels?.let { note(listOf(it[i])) }
+                    } else {
+                        labels?.let { note(listOf(it[i])) }
+                        number()
+                        note(listOf("${shares[i]}%"))
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(8.dp), Arrangement.spacedBy(3.dp)) {
+            shares.forEachIndexed { i, share ->
+                if (share > 0) Spacer(Modifier.weight(share.toFloat()).height(8.dp).clip(CircleShape).background(colors.side(i + 1)))
+            }
+        }
+    }
+}
+
+@Composable
+fun QuestionStake(q: Question, mode: CoinMode) {
+    val counts = q.counts ?: return
+    StakeBar(counts, counts.map { fmtStake(it, q.ticket, mode) })
+}
+
+@Composable
+fun Signed(n: Int, modifier: Modifier = Modifier, suffix: String = "") {
+    Text(
+        fmtSigned(n) + suffix, modifier,
+        color = LocalMeaning.current.signed(n, MaterialTheme.colorScheme.onSurfaceVariant), fontWeight = FontWeight.Bold,
+    )
+}
+
+/** 按天分隔 */
+@Composable
+fun DayDivider(time: Long, now: Long) {
+    Text(
+        dayLabel(time, now), Modifier.padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+/** 历史列表里的一道题；赚了绿色描边，亏了红色描边 */
+@Composable
+fun RecordCard(q: Question, mode: CoinMode, showAnchor: Boolean) {
+    val colors = LocalMeaning.current
+    val border = q.won?.let { BorderStroke(1.dp, (if (it) colors.up else colors.down).copy(alpha = 0.55f)) }
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
+        border = border,
+    ) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                Text(q.title.ifEmpty { "预言" }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                q.gain?.let { Signed(it) }
+            }
+            val result = when {
+                q.status == Status.Settled && q.correct > 0 -> "答案 ${q.option(q.correct)}"
+                q.status == Status.Settled -> "未公布"
+                else -> q.status.label
+            }
+            Hint(
+                listOfNotNull(
+                    result,
+                    if (q.mine > 0) "我选 ${q.option(q.mine)}" else null,
+                    q.anchorName.takeIf { showAnchor && it.isNotEmpty() },
+                    fmtShort(q.time),
+                ).joinToString(" · "),
+            )
+            QuestionStake(q, mode)
+        }
+    }
+}
+
+/** 枚举在 iOS 上不能直接存进界面状态，存序号 */
+inline fun <reified T : Enum<T>> enumSaver() = Saver<T, Int>({ it.ordinal }, { enumValues<T>()[it] })
+
+@Composable
+fun OneLine(text: String, modifier: Modifier = Modifier) = Text(text, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -1,0 +1,38 @@
+# XcodeGen 的工程描述：在 macOS 上运行 xcodegen，生成 Prophet.xcodeproj
+name: Prophet
+options:
+  bundleIdPrefix: io.github.nmcu2780
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Prophet:
+    type: application
+    platform: iOS
+    sources: [app]
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: 直播预言
+        CFBundleShortVersionString: "2.0.0"
+        CFBundleVersion: "20000"
+        UILaunchScreen: {}
+        # Compose 要求有这一项，没有会直接退出
+        CADisableMinimumFrameDurationOnPhone: true
+        NSPhotoLibraryAddUsageDescription: 把登录二维码存进相册，再用 B 站扫一扫识别
+        LSApplicationQueriesSchemes: [bilibili]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.nmcu2780.prophet
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: false
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS: $(inherited) -framework Prophet -lsqlite3
+        # 模拟器只编 Apple 芯片的
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    preBuildScripts:
+      - name: 编译 Kotlin
+        basedOnDependencyAnalysis: false
+        script: cd "$SRCROOT/.." && ./gradlew :ios:embedAndSignAppleFrameworkForXcode

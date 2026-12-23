@@ -1,5 +1,14 @@
 node_modules/
 dist/
-测试/
+测试
 素材/
 *.zip
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+keystore.properties
+ios/*.xcodeproj
+ios/Payload/
+*.ipa

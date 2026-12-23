@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Prophet" parent="android:Theme.Material.NoActionBar"></style>
+</resources>

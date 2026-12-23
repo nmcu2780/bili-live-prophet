@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Prophet" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- 界面自己有深色配色，不让系统再反一次色 -->
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
