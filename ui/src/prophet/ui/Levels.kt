@@ -43,7 +43,7 @@ fun LevelPane(graph: Graph, onBack: () -> Unit) = Column(Modifier.fillMaxSize())
 }
 
 @Composable
-private fun LevelBoard(graph: Graph, version: Long) {
+internal fun LevelBoard(graph: Graph, version: Long) {
     val repo = graph.repo
     val scope = rememberCoroutineScope()
     val sessions by produceState<List<PvzSession>?>(null, version) {

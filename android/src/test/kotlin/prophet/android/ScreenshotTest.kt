@@ -29,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import prophet.ui.TotalContent
+import prophet.ui.boardTabs
 import prophet.ui.Form
 import prophet.ui.FormFilter
 import prophet.ui.FormRow
@@ -355,6 +356,12 @@ class ScreenshotTest {
         compose.onNodeWithText("确认投入").performClick()
         compose.mainClock.advanceTimeBy(100)
         assertEquals(1, bets)
+    }
+
+    @Test
+    fun 打开PvZ插件展板才有关卡() {
+        assertEquals(listOf("总数据", "官方市场", "关卡"), boardTabs(settings).map { it.label })
+        assertEquals(listOf("总数据", "官方市场"), boardTabs(settings.copy(pvzAnchors = emptySet())).map { it.label })
     }
 
     @Test

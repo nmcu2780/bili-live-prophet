@@ -88,11 +88,18 @@ import prophet.core.startSec
 
 private const val PAGE_SIZE = 50
 
-enum class BoardTab(val label: String) { Total("总数据"), Plaza("官方市场") }
+enum class BoardTab(val label: String) { Total("总数据"), Plaza("官方市场"), Level("关卡") }
+
+/** 「关卡」是 PvZ 插件的内容，有直播间打开了插件才有 */
+fun boardTabs(settings: Settings) = BoardTab.entries.filter { it != BoardTab.Level || settings.pvzAnchors.isNotEmpty() }
 
 @Composable
 fun BoardPane(graph: Graph) {
-    var tab by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(BoardTab.Total) }
+    var picked by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(BoardTab.Total) }
+    val settings by graph.engine.settings.collectAsStateWithLifecycle()
+    val tabs = boardTabs(settings)
+    // 看着关卡时关掉了插件，就回到总数据
+    val tab = picked.takeIf { it in tabs } ?: BoardTab.Total
     val state by graph.engine.state.collectAsStateWithLifecycle()
     val version by graph.repo.version.collectAsStateWithLifecycle()
     val account = state.account
@@ -108,18 +115,18 @@ fun BoardPane(graph: Graph) {
     // 离开这一页也接着取完
     LaunchedEffect(account, reload) { graph.scope.launch { graph.plazaArchive.sync(account, force = reload > 0) } }
     Column(Modifier.fillMaxSize()) {
-        Segments(BoardTab.entries.map { it to it.label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { tab = it }
+        Segments(tabs.map { it to it.label }, tab, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { picked = it }
         when (tab) {
-            BoardTab.Total -> TotalPane(graph, state, version, plaza) { tab = BoardTab.Plaza }
+            BoardTab.Total -> TotalPane(graph, state, settings, version, plaza) { picked = BoardTab.Plaza }
             BoardTab.Plaza -> PlazaPane(graph, account, version, plaza) { reload++ }
+            BoardTab.Level -> LevelBoard(graph, version)
         }
     }
 }
 
 /** 从上到下三块：余额和曲线；数据统计（个人、选一个直播间、官方市场）；预测表单 */
 @Composable
-private fun TotalPane(graph: Graph, state: LiveState, version: Long, plaza: PlazaSummary, onPlaza: () -> Unit) {
-    val settings by graph.engine.settings.collectAsStateWithLifecycle()
+private fun TotalPane(graph: Graph, state: LiveState, settings: Settings, version: Long, plaza: PlazaSummary, onPlaza: () -> Unit) {
     val account = state.account
     val repo = graph.repo
     var range by rememberSaveable(stateSaver = enumSaver()) { mutableStateOf(ChartRange.Week) }
