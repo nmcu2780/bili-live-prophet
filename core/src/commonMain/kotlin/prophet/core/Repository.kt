@@ -2,12 +2,16 @@ package prophet.core
 
 import kotlinx.coroutines.flow.StateFlow
 
+/** 按我的结果筛选 */
+enum class Outcome(val label: String) { All("全部"), Win("仅盈利"), Loss("仅亏损"), Skipped("未参与") }
+
 /** 题目筛选；时间是 [from, to)，单位秒 */
 data class QuestionFilter(
     val anchorName: String? = null,
     val mineOnly: Boolean = false,
     val from: Long = 0,
     val to: Long = Long.MAX_VALUE,
+    val outcome: Outcome = Outcome.All,
 )
 
 data class AnchorCount(val name: String, val count: Int)
@@ -45,6 +49,20 @@ interface Repository {
 
     /** 和上一条快照不同才写 */
     suspend fun addBalance(account: Long, point: BalancePoint)
+
+    /** 按题号覆盖；我投过什么不受影响 */
+    suspend fun savePredicts(list: List<Predict>)
+
+    /** 我参与过的预测；题目本身没存过时一起存下 */
+    suspend fun savePredictBets(account: Long, list: List<Predict>)
+
+    /** 只看 [QuestionFilter] 的时间和结果 */
+    suspend fun predicts(account: Long, filter: QuestionFilter, limit: Int): List<Predict>
+    suspend fun predictCount(account: Long, filter: QuestionFilter): Int
+
+    /** 上次把预测市场全部取完的时间（秒）；没取过为 0 */
+    suspend fun predictsSyncedAt(): Long
+    suspend fun setPredictsSyncedAt(sec: Long)
 
     suspend fun pvzCurrent(anchorId: Long): PvzCurrent?
     suspend fun savePvzCurrent(anchorId: Long, cur: PvzCurrent?)

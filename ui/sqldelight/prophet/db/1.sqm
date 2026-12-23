@@ -1,0 +1,17 @@
+CREATE TABLE predict (
+  id INTEGER NOT NULL PRIMARY KEY,
+  title TEXT NOT NULL,
+  options TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  pool TEXT NOT NULL,
+  time INTEGER NOT NULL
+);
+CREATE INDEX predict_time ON predict(time);
+
+CREATE TABLE predict_bet (
+  account INTEGER NOT NULL,
+  predict_id INTEGER NOT NULL,
+  bets TEXT NOT NULL,
+  profit REAL,
+  PRIMARY KEY (account, predict_id)
+) WITHOUT ROWID;

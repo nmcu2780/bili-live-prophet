@@ -19,6 +19,7 @@ import prophet.core.Repository
 import prophet.core.bilibili.BiliPlaza
 import prophet.core.bilibili.BiliSession
 import prophet.core.bilibili.BilibiliMarket
+import prophet.core.bilibili.PlazaArchive
 import prophet.core.bilibili.QrLogin
 
 fun nowSec() = Clock.System.now().epochSeconds
@@ -82,6 +83,7 @@ class Graph(http: HttpClient, val repo: Repository, private val sessions: Sessio
     val qrLogin = QrLogin(http)
     val liveMarket = LiveMarket(market, repo)
     val plaza = BiliPlaza(http) { sessions.session }
+    val plazaArchive = PlazaArchive(plaza, repo, ::nowSec)
     val plugins = PluginSource(http)
 
     /** 设置读完之前不要启动任何东西 */

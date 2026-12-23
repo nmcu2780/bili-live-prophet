@@ -28,7 +28,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import prophet.ui.ALL
+import prophet.ui.BoardContent
+import prophet.ui.Form
+import prophet.ui.FormFilter
+import prophet.ui.FormRow
 import prophet.ui.LevelContent
 import prophet.ui.LiveMarketContent
 import prophet.ui.OfficialContent
@@ -39,17 +42,18 @@ import prophet.ui.PredictDetailContent
 import prophet.ui.ProphetActions
 import prophet.ui.ProphetContent
 import prophet.ui.ProphetTheme
-import prophet.ui.PlazaBoardContent
 import prophet.ui.PlazaSummary
 import prophet.ui.PluginContent
 import prophet.ui.PluginData
-import prophet.ui.Records
-import prophet.ui.RoomStat
 import prophet.ui.SettingsActions
 import prophet.ui.SettingsContent
 import prophet.ui.SettingsUi
-import prophet.ui.TotalBoard
 import prophet.ui.TotalData
+import prophet.core.AnchorCount
+import prophet.core.Outcome
+import prophet.core.Predict
+import prophet.core.PredictBet
+import prophet.core.PredictOption
 import prophet.core.Plugin
 import prophet.core.PluginField
 import prophet.core.BetEvent
@@ -75,8 +79,6 @@ import prophet.core.TrackState
 import prophet.core.balanceView
 import prophet.core.bilibili.PlazaBet
 import prophet.core.bilibili.PlazaMine
-import prophet.core.bilibili.PlazaRecord
-import prophet.core.bilibili.PlazaRecordType
 import prophet.core.bilibili.PlazaDetail
 import prophet.core.bilibili.PlazaOption
 import prophet.core.bilibili.PlazaOrder
@@ -188,33 +190,35 @@ class ScreenshotTest {
         }
     }
 
-    private val mine = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))
-    private val records = Records(
-        questions.asReversed() + q("4", "这关能不能过？", listOf(22, 90), Status.Settled).copy(correct = 2, mine = 1, gain = -10, openAt = now - 90000),
-        Summary(4, 2, 1, 2, 1, 33),
+    private val form = Form(
+        (questions.asReversed() + q("4", "这关能不能过？", listOf(22, 90), Status.Settled).copy(correct = 2, openAt = now - 9000)).map { FormRow.Live(it) } + listOf(
+            FormRow.Plaza(Predict(1, "哪支队伍能取胜？", listOf(PredictOption("甲队", 64, true), PredictOption("乙队", 36)), Status.Settled, "863.4万", now - 90000, listOf(PredictBet("甲队", 45.5)), 45.5)),
+            FormRow.Plaza(Predict(2, "谁能拿到年度第一？", listOf(PredictOption("选手一", 52, true), PredictOption("选手二", 30), PredictOption("其他", 18)), Status.Settled, "221.8万", now - 95000)),
+        ),
+        Summary(4, 2, 1, 2, 2, 33), 3, listOf(Predict(3, "明天之后封盘的题", listOf(PredictOption("会", 93), PredictOption("不会", 7)), Status.Open, "1.0亿", now + 200000)),
     ) {}
 
     @Composable
-    private fun Total(onRoom: (String) -> Unit = {}) {
+    private fun Board(onRoom: (String) -> Unit = {}, onFilter: (FormFilter) -> Unit = {}) {
         val s = Summary(101, 101, 40, 101, 59, 720)
+        var filter by remember { mutableStateOf(FormFilter()) }
         MainFrame(Page.Board, true, {}) {
-            TotalBoard(
-                TotalData(
-                    balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32),
-                    listOf(
-                        RoomStat("示例主播", 320, s.copy(played = 68, wins = 41, gain = 612), "直播中 · 记录中"),
-                        RoomStat("另一个主播", 96, s.copy(played = 33, wins = 14, gain = -87), null),
-                        RoomStat("没参与过的主播", 12, Summary(), "未开播"),
-                    ) + (1..4).map { RoomStat("主播$it", it, Summary(), null) },
-                ),
-                ChartRange.Week, {}, mine, {}, onRoom, records, ALL, {}, CoinMode.People,
+            BoardContent(
+                TotalData(balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32)),
+                ChartRange.Week, {}, listOf(AnchorCount("示例主播", 320), AnchorCount("另一个主播", 96)), "示例主播", onRoom,
+                Summary(320, 300, 140, 68, 41, 612), PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5)), {}, "",
+                filter, {
+                    filter = it
+                    onFilter(it)
+                },
+                form, CoinMode.People, { _, side -> side * 7 }, track = { Text("直播中 · 记录中") }, detail = { Text("详情${it.id}") },
             )
         }
     }
 
     @Test
     fun 总数据_点图看某个时刻() {
-        show("board-total") { Total() }
+        show("board-total") { Board() }
         compose.onNodeWithContentDescription("余额走势", substring = true).performTouchInput { click(center) }
         compose.mainClock.advanceTimeBy(600)
         shot("board-total-cursor")
@@ -227,35 +231,37 @@ class ScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w412dp-h2600dp")
-    fun 总数据_称号说明和各直播间() {
-        var opened = ""
-        show("board-total-full") { Total { opened = it } }
-        compose.onNodeWithText("韭菜").assertDoesNotExist()
-        compose.onNodeWithText("称号").performClick()
-        compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithText("韭菜").assertExists()
-        shot("board-total-titles")
-        compose.onNodeWithText("主播4").assertDoesNotExist()
-        compose.onNodeWithText("展开全部 7 个直播间").performClick()
-        compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithText("主播4").assertExists()
-        compose.onNodeWithText("没参与过的主播").performClick()
-        assertEquals("没参与过的主播", opened)
-    }
-
-    @Test
-    fun 预测市场数据() {
-        val list = listOf(
-            PlazaRecord(1, "哪支队伍能取胜？", PlazaState.Settled, "863.4万", now - 9000, 45.5, listOf("甲队" to 65.5, "乙队" to -20.0)),
-            PlazaRecord(2, "谁能拿到年度第一？", PlazaState.Open, "221.8万", now + 9000, null, listOf("选手一" to null)),
-        )
-        show("board-plaza") {
-            MainFrame(Page.Board, true, {}) { PlazaBoardContent(mine, PlazaRecordType.All, list, false, "", {}, {}, {}, {}) { Text("详情${it.id}") } }
+    @Config(qualifiers = "w412dp-h3400dp")
+    fun 展板_统计和表单() {
+        var room = ""
+        var filter = FormFilter()
+        fun click(text: String, index: Int = 0) {
+            compose.onAllNodesWithText(text)[index].performClick()
+            compose.mainClock.advanceTimeBy(1000)
         }
-        compose.onNodeWithText("谁能拿到年度第一？").performClick()
-        compose.mainClock.advanceTimeBy(1000)
-        compose.onNodeWithText("详情2").assertExists()
+        show("board") { Board({ room = it }) { filter = it } }
+        click("称号")
+        compose.onNodeWithText("韭菜").assertExists()
+        click("称号")
+
+        click("示例主播（320 题）")
+        shot("board-dropdown")
+        click("另一个主播（96 题）")
+        assertEquals("另一个主播", room)
+
+        // 筛选：下拉框、日期、结果，互不影响
+        click("全部直播间和预测市场")
+        click("预测市场", index = 0)
+        assertEquals(FormFilter(plazaOnly = true), filter)
+        click("仅亏损")
+        assertEquals(FormFilter(plazaOnly = true, outcome = Outcome.Loss), filter)
+
+        // 没参与的题也有两边的盈利
+        compose.onAllNodesWithText("+7").onFirst().assertExists()
+        compose.onNodeWithText("明天之后封盘的题").assertDoesNotExist()
+        click("还有 1 道预测市场的题明天以后封盘，点开看")
+        click("明天之后封盘的题")
+        compose.onNodeWithText("详情3").assertExists()
     }
 
     @Test

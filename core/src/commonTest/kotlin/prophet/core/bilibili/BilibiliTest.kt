@@ -12,6 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import prophet.core.LiveRoom
 import prophet.core.MarketException
@@ -182,6 +183,23 @@ class BilibiliTest {
         assertEquals(PlazaRecord(5, "甲", PlazaState.Settled, "863.4万", 200, -10.0, listOf("会" to -10.0)), r.list[0])
         // 没开奖的收益是 0，不能当成不赚不亏
         assertEquals(PlazaRecord(6, "乙", PlazaState.Open, "12", 300, null, listOf("不会" to null)), r.list[1])
+    }
+
+    @Test
+    fun 预测市场的时间没有年份() {
+        val now = Instant.parse("2026-12-23T12:00:00Z").epochSeconds
+        fun at(note: String, open: Boolean) = plazaTime(note, open, now).let { if (it == 0L) "" else "${Instant.fromEpochSeconds(it)}" }
+        assertEquals("2026-12-25T10:30:00Z", at("硬币奖池：1.0亿　12月25日 18:30封盘", true))
+        assertEquals("2026-11-15T00:09:00Z", at("硬币奖池：2.4亿　11月15日 08:09开奖", false))
+        // 跨年：明年才封盘，去年开的奖
+        assertEquals("2027-01-02T16:00:00Z", at("1月3日 00:00封盘", true))
+        assertEquals("2025-12-30T16:00:00Z", at("12月31日 00:00开奖", false))
+        // 到点了但状态还没变
+        assertEquals("2026-12-23T11:00:00Z", at("12月23日 19:00封盘", true))
+        assertEquals("", at("已开奖", false))
+        val p = PlazaPredict(1, "t", "硬币奖池：863.4万　12月24日 00:00封盘", PlazaState.Open, listOf(PlazaOption(1, "甲", 80, false), PlazaOption(2, "乙", 0, false))).toPredict(now)
+        assertEquals("863.4万", p.pool)
+        assertEquals(listOf(25, null), p.options.map { it.gainPer100 })
     }
 
     @Test

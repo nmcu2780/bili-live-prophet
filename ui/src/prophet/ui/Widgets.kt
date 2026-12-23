@@ -1,7 +1,8 @@
 package prophet.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,13 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,10 +26,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -38,9 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import prophet.core.CoinMode
 import prophet.core.Question
-import prophet.core.Status
 import prophet.core.dayLabel
-import prophet.core.fmtShort
 import prophet.core.fmtSigned
 import prophet.core.fmtStake
 import prophet.core.pct
@@ -181,36 +186,33 @@ fun DayDivider(time: Long, now: Long) {
     )
 }
 
-/** 历史列表里的一道题；赚了绿色描边，亏了红色描边 */
+/**
+ * 下拉选择：点开在原地展开一个可以滚动的列表。不用系统的弹出菜单，悬浮窗里弹不出来。
+ */
 @Composable
-fun RecordCard(q: Question, mode: CoinMode, showAnchor: Boolean) {
-    val colors = LocalMeaning.current
-    val border = q.won?.let { BorderStroke(1.dp, (if (it) colors.up else colors.down).copy(alpha = 0.55f)) }
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerHigh),
-        border = border,
-    ) {
-        Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                Text(q.title.ifEmpty { "预言" }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                q.gain?.let { Signed(it) }
+fun <T> Dropdown(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.DropdownList, onClickLabel = if (open) "收起" else "展开") { open = !open }.padding(16.dp, 12.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            OneLine(options.find { it.first == selected }?.second.orEmpty(), Modifier.weight(1f))
+            Icon(Icons.Down, null, Modifier.rotate(if (open) 180f else 0f))
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                options.forEach { (value, label) ->
+                    Text(
+                        label,
+                        Modifier.fillMaxWidth().selectable(value == selected, role = Role.RadioButton) {
+                            open = false
+                            onSelect(value)
+                        }.padding(16.dp, 12.dp),
+                        color = if (value == selected) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            val result = when {
-                q.status == Status.Settled && q.correct > 0 -> "答案 ${q.option(q.correct)}"
-                q.status == Status.Settled -> "未公布"
-                else -> q.status.label
-            }
-            Hint(
-                listOfNotNull(
-                    result,
-                    if (q.mine > 0) "我选 ${q.option(q.mine)}" else null,
-                    q.anchorName.takeIf { showAnchor && it.isNotEmpty() },
-                    fmtShort(q.time),
-                ).joinToString(" · "),
-            )
-            QuestionStake(q, mode)
         }
     }
 }

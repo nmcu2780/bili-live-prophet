@@ -58,6 +58,26 @@ CREATE TABLE pvz_tag (
 ) WITHOUT ROWID;
 CREATE INDEX pvz_tag_anchor ON pvz_tag(anchor_id);
 
+-- 预测市场的题；time：开奖时间，没开奖是封盘时间
+CREATE TABLE predict (
+  id INTEGER NOT NULL PRIMARY KEY,
+  title TEXT NOT NULL,
+  options TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  pool TEXT NOT NULL,
+  time INTEGER NOT NULL
+);
+CREATE INDEX predict_time ON predict(time);
+
+-- 某个账号投过的选项和净收益；没开奖时 profit 为空
+CREATE TABLE predict_bet (
+  account INTEGER NOT NULL,
+  predict_id INTEGER NOT NULL,
+  bets TEXT NOT NULL,
+  profit REAL,
+  PRIMARY KEY (account, predict_id)
+) WITHOUT ROWID;
+
 -- 设置、当前关卡、关卡资料
 CREATE TABLE kv (
   k TEXT NOT NULL PRIMARY KEY,
@@ -81,6 +101,11 @@ LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
 WHERE q.time >= :from AND q.time < :to
   AND (:anchor IS NULL OR q.anchor_name = :anchor)
   AND (:mineOnly = 0 OR b.mine > 0)
+  AND CASE :result
+    WHEN 1 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
+    WHEN 2 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
+    WHEN 3 THEN b.mine IS NULL OR b.mine = 0
+    ELSE 1 END
 ORDER BY q.time DESC, q.id DESC
 LIMIT :limit OFFSET :offset;
 
@@ -97,7 +122,12 @@ FROM question q
 LEFT JOIN bet b ON b.question_id = q.id AND b.account = :account
 WHERE q.time >= :from AND q.time < :to
   AND (:anchor IS NULL OR q.anchor_name = :anchor)
-  AND (:mineOnly = 0 OR b.mine > 0);
+  AND (:mineOnly = 0 OR b.mine > 0)
+  AND CASE :result
+    WHEN 1 THEN b.gain > 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct = b.mine)
+    WHEN 2 THEN b.gain < 0 OR (b.gain IS NULL AND b.mine > 0 AND q.status = 3 AND q.correct > 0 AND q.correct <> b.mine)
+    WHEN 3 THEN b.mine IS NULL OR b.mine = 0
+    ELSE 1 END;
 
 anchors:
 SELECT q.anchor_name, COUNT(*) AS count, MAX(q.time) AS last FROM question q
@@ -178,6 +208,37 @@ SELECT
   (SELECT COUNT(*) FROM bet WHERE account = :account AND mine > 0) AS mine,
   (SELECT COUNT(*) FROM balance WHERE account = :account) AS balances,
   (SELECT COUNT(*) FROM pvz_tag) AS tags;
+
+putPredict:
+INSERT OR REPLACE INTO predict VALUES ?;
+
+findPredict:
+SELECT * FROM predict WHERE id = ?;
+
+putPredictBet:
+INSERT OR REPLACE INTO predict_bet VALUES ?;
+
+findPredictBet:
+SELECT * FROM predict_bet WHERE account = ? AND predict_id = ?;
+
+predicts:
+SELECT p.*, b.bets, b.profit FROM predict p
+LEFT JOIN predict_bet b ON b.predict_id = p.id AND b.account = :account
+WHERE p.time >= :from AND p.time < :to
+  AND CASE :result WHEN 1 THEN b.profit > 0 WHEN 2 THEN b.profit < 0 WHEN 3 THEN b.predict_id IS NULL ELSE 1 END
+ORDER BY p.time DESC, p.id DESC
+LIMIT :limit;
+
+predictCount:
+SELECT COUNT(*) FROM predict p
+LEFT JOIN predict_bet b ON b.predict_id = p.id AND b.account = :account
+WHERE p.time >= :from AND p.time < :to
+  AND CASE :result WHEN 1 THEN b.profit > 0 WHEN 2 THEN b.profit < 0 WHEN 3 THEN b.predict_id IS NULL ELSE 1 END;
+
+clearPredicts:
+DELETE FROM predict;
+clearPredictBets:
+DELETE FROM predict_bet;
 
 allQuestions:
 SELECT * FROM question;

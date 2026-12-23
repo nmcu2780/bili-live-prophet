@@ -225,7 +225,7 @@ class BiliPlaza(private val http: HttpClient, private val session: () -> BiliSes
 
     /** page 从 1 开始 */
     suspend fun records(type: PlazaRecordType, page: Int): PlazaRecords {
-        val raw: RawRecords = mineApi("records", "type" to type.ordinal, "pn" to page, "ps" to 20).decode()
+        val raw: RawRecords = mineApi("records", "type" to type.ordinal, "pn" to page, "ps" to PAGE_SIZE).decode()
         return PlazaRecords(raw.list.orEmpty().map { it.toRecord() }, raw.page.total)
     }
 
@@ -268,7 +268,7 @@ class BiliPlaza(private val http: HttpClient, private val session: () -> BiliSes
         append("state_filter", "${state.ordinal}")
         append("displayed_list", shown.filterIsInstance<PlazaPredict>().joinToString(",") { "${it.id}" })
         append("page", "$page")
-        append("page_size", "20")
+        append("page_size", "$PAGE_SIZE")
     }
 
     private suspend fun fetch(params: Parameters): PlazaPage {
@@ -279,6 +279,7 @@ class BiliPlaza(private val http: HttpClient, private val session: () -> BiliSes
     companion object {
         /** 每个选项最多投这么多 */
         const val MAX_COINS = 5000
+        internal const val PAGE_SIZE = 20
 
         private const val BASE = "https://api.bilibili.com/x/act-community/predict"
 

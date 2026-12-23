@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import prophet.db.Balance
 import prophet.db.Bet
+import prophet.db.Predict_bet
 import prophet.db.ProphetDb
 import prophet.db.Pvz_snap
 import prophet.db.Pvz_tag
@@ -15,6 +16,7 @@ import prophet.core.AnchorCount
 import prophet.core.Archive
 import prophet.core.BalancePoint
 import prophet.core.BetEvent
+import prophet.core.Predict
 import prophet.core.PvzCurrent
 import prophet.core.PvzLevel
 import prophet.core.PvzSnap
@@ -29,12 +31,14 @@ import prophet.core.Status
 import prophet.core.StorageStats
 import prophet.core.Summary
 import prophet.core.mergeQuestion
+import prophet.db.Predict as PredictRow
 import prophet.db.Question as QuestionRow
 import prophet.db.Sample as SampleRow
 
 private val json = Json { ignoreUnknownKeys = true }
 
 private const val MARKET_ROOMS = "market:rooms"
+private const val PREDICTS_AT = "predicts:at"
 
 class DbRepository(
     db: ProphetDb,
@@ -111,12 +115,12 @@ class DbRepository(
 
     override suspend fun questions(account: Long, filter: QuestionFilter, limit: Int, offset: Int) = read {
         sql.questions(
-            account, filter.from, filter.to, filter.anchorName, if (filter.mineOnly) 1 else 0, limit.toLong(), offset.toLong(), ::toQuestion,
+            account, filter.from, filter.to, filter.anchorName, if (filter.mineOnly) 1 else 0, filter.outcome.ordinal.toLong(), limit.toLong(), offset.toLong(), ::toQuestion,
         ).executeAsList()
     }
 
     private fun summaryRow(account: Long, f: QuestionFilter) =
-        sql.summary(account, f.from, f.to, f.anchorName, if (f.mineOnly) 1 else 0).executeAsOne()
+        sql.summary(account, f.from, f.to, f.anchorName, if (f.mineOnly) 1 else 0, f.outcome.ordinal.toLong()).executeAsOne()
 
     override suspend fun summary(account: Long, filter: QuestionFilter) = read {
         val r = summaryRow(account, filter)
@@ -170,6 +174,56 @@ class DbRepository(
         sql.putBalance(Balance(account, point.t, point.v.toLong()))
         true
     }
+
+    // ---------- 预测市场 ----------
+
+    private fun Predict.row() = PredictRow(id, title, json.encodeToString(options), status.ordinal.toLong(), pool, time)
+
+    override suspend fun savePredicts(list: List<Predict>) = write {
+        var changed = false
+        for (p in list) {
+            val row = p.row()
+            if (sql.findPredict(p.id).executeAsOneOrNull() == row) continue
+            sql.putPredict(row)
+            changed = true
+        }
+        changed
+    }
+
+    override suspend fun savePredictBets(account: Long, list: List<Predict>) = write {
+        var changed = false
+        for (p in list) {
+            val old = sql.findPredict(p.id).executeAsOneOrNull()
+            // 这里来的只有我投的选项，不能盖掉完整的；状态和时间可能更新
+            val row = if (old == null) p.row() else if (p.status.ordinal > old.status) old.copy(status = p.status.ordinal.toLong(), time = p.time) else old
+            if (row != old) {
+                sql.putPredict(row)
+                changed = true
+            }
+            val bet = Predict_bet(account, p.id, json.encodeToString(p.bets), p.profit)
+            if (sql.findPredictBet(account, p.id).executeAsOneOrNull() != bet) {
+                sql.putPredictBet(bet)
+                changed = true
+            }
+        }
+        changed
+    }
+
+    override suspend fun predicts(account: Long, filter: QuestionFilter, limit: Int) = read {
+        sql.predicts(account, filter.from, filter.to, filter.outcome.ordinal.toLong(), limit.toLong()) { id, title, options, status, pool, time, bets, profit ->
+            Predict(
+                id, title, json.decodeFromString(options), Status.of(status.toInt()), pool, time,
+                bets?.let { json.decodeFromString(it) } ?: emptyList(), profit,
+            )
+        }.executeAsList()
+    }
+
+    override suspend fun predictCount(account: Long, filter: QuestionFilter) = read {
+        sql.predictCount(account, filter.from, filter.to, filter.outcome.ordinal.toLong()).executeAsOne().toInt()
+    }
+
+    override suspend fun predictsSyncedAt() = read { get<Long>(PREDICTS_AT) ?: 0 }
+    override suspend fun setPredictsSyncedAt(sec: Long) = read { put(PREDICTS_AT, sec) }
 
     // ---------- PvZ ----------
 
@@ -267,6 +321,9 @@ class DbRepository(
         sql.clearBets()
         sql.clearSamples()
         sql.clearBalances()
+        sql.clearPredicts()
+        sql.clearPredictBets()
+        sql.removeKv(PREDICTS_AT)
         sql.clearSnaps()
         sql.clearTags()
         sql.clearPvzKv()
