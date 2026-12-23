@@ -1,22 +1,29 @@
 # B站直播间预言
 
-在 B 站**网页端**直播间使用「预言（硬币竞猜）」的浏览器扩展。B 站官方只在手机 App 里提供这个功能。
+在电脑和手机上更方便地使用 B 站直播间的「预言（硬币竞猜）」。
 
-扩展在网页上加了下注面板、数据统计和余额走势图，可以接入 AI 帮你分析，还有一个类似量化交易的「因子库 + 回测」。
+| | 适合 | 有什么 |
+|---|---|---|
+| **浏览器扩展** | 在网页端看直播 | 网页上没有的下注面板、数据统计、余额走势、AI 分析、因子库和回测 |
+| **Android App** | 在手机 B 站 App 里看直播 | 悬浮球盖在 B 站上面，点开就能下注；数据统计、后台追踪、预测市场 |
+| **iOS App（实验）** | 同上 | 和安卓版同一套界面，没有悬浮球和后台追踪；作者没有设备，需要反馈 |
 
-> ⚠️ 非官方第三方工具，与哔哩哔哩无关。用到的是 B 站移动端接口，可能随改版失效，也可能触发风控。预言要消耗硬币，请量力而为，风险自负。
+三个版本都在 [Releases](https://github.com/nmcu2780/bili-live-prophet/releases/latest) 下载，安装方法见[下文](#安装)。
+
+> ⚠️ 非官方第三方工具，与哔哩哔哩无关。用的是 B 站移动端接口，可能随改版失效，也可能触发风控。预言要消耗硬币，请量力而为，风险自负。
 
 ![主面板与展板](docs/screenshots/main.png)
 
 <sub>截图里的主播、账号、余额和记录都是虚构的演示数据，没有登录任何真实账号。</sub>
 
-## 功能
+## 浏览器扩展
 
 **预言面板**
 - 查看当前主播的预言：倒计时、两边人数和占比、门票、猜对能拿多少硬币
 - 一键下注（可以关掉确认框），已结算的题直接显示盈亏
 - AI 下过单的题，卡片上会标出 AI 选的一边、可能收益，结算后显示 AI 的输赢
-- 可选：在当前预言下面列出自己最近 100 条预言历史
+- 封盘后显示押两边各能赚多少，不管有没有下注
+- 可选：列出当前直播间最近 12 小时的全部预言，或自己最近 100 条预言历史
 
 **展板**
 - **总数据**：硬币余额折线（今日 / 7 天 / 30 天 / 全部），胜率、称号、各直播间战绩。只记结算后的余额，下注时扣掉的门票不算亏损
@@ -34,9 +41,11 @@
 - **PvZ 杂交版（创意工坊关卡）**：押注面板顶部多一张「当前关卡」卡片。主播换关时填工坊关卡号，扩展从 [植物大战僵尸杂交版官网](https://www.pvzhe.com/levels) 的关卡页取这一关的完成 / 失败 / 放弃人数和标签，每轮题目记下当时的关卡和第几次尝试
   - 「收集」模式只在填关卡号时取一次数据；「跑盘」模式每轮结算后重新取一次
   - 逻辑库多出关卡通关率、失败率、放弃率、游玩次数、第几次尝试、关卡标签、主播最近过关率、主播平均尝试次数等特征，可以写规则回测
-  - 「数据 › 关卡」列出每一关试了几次、结局（最后一轮开「能」算过关，开「不能」算放弃）
+  - 「数据 › 关卡」列出每一关试了几次、结局（最后一轮开「能」算过关，开「不能」算放弃），以及通关率、失败率、放弃率、游玩次数的变化曲线
 
-## AI
+<img src="docs/screenshots/pvz.png" width="300" alt="PvZ 当前关卡">
+
+### AI
 
 AI 可以查询这里的所有数据（当前预言、历史、直播间记录、余额、逻辑库、模拟盘）。接入方式有两种：
 
@@ -58,7 +67,7 @@ AI 可以查询这里的所有数据（当前预言、历史、直播间记录�
   - 真实下注（只在你明确要求时才下）
 - API Key 只存在本机扩展里，只在扩展后台使用，不会进入 B 站页面，导出数据时也会去掉。第一次使用某个接口地址时，浏览器会弹窗请你授权访问该域名
 
-### 预测逻辑库与回测
+#### 预测逻辑库与回测
 
 逻辑库相当于量化交易里的因子库：每个因子是一条可以量化的规则。
 
@@ -78,9 +87,36 @@ AI 可以查询这里的所有数据（当前预言、历史、直播间记录�
 
 回测按封盘时的人数估算赔率，实际下注时人数还在变；样本少时结果偶然性很大，只能当参考。
 
+## 手机版
+
+<p>
+<img src="docs/screenshots/android-prophet.png" width="200" alt="预言">
+<img src="docs/screenshots/android-light.png" width="200" alt="预言（浅色）">
+<img src="docs/screenshots/android-board.png" width="200" alt="展板">
+<img src="docs/screenshots/android-market.png" width="200" alt="预测市场">
+</p>
+
+独立 App，不修改 B 站 App。
+
+- 扫码登录 B 站，登录信息加密后只存在手机上
+- **悬浮球**（仅 Android）：盖在 B 站 App 上面，点开就是预言、展板和市场；有题在开时，球上显示倒计时和题数
+- **切换直播间**：自动识别刚在 B 站 App 里打开的直播间（读账号的观看历史，可以关），也可以填房间号或链接；Android 上还能从 B 站的「分享」选「切到这个直播间的预言」
+- **展板**：余额走势、战绩、我的预言、直播间记录、余额快照、PvZ 关卡
+- **预测市场**：「直播市场」找出正在进行预言的直播间；「官方市场」浏览和参与 B 站[预测广场](https://www.bilibili.com/blackboard/era/FrfMUTqjlci54bkq.html)的预测和专题
+- **追踪直播间**：在「展板 › 直播间」里打开，开播后自动记录每一道题。Android 在后台也会记，iOS 只在 App 打开时记
+- **数据互通**：扩展「设置 › 导出 JSON」的文件可以直接导入，反过来也行
+
+AI、量化回测、模拟盘和弹幕采集只在浏览器扩展里有。
+
+> iOS 版只在模拟器里检查过，没有在真机上用过。试用后请到 [Issues](https://github.com/nmcu2780/bili-live-prophet/issues) 反馈：写上机型、系统版本、哪一步有问题，最好带截图。
+
 ## 安装
 
-1. 到 [Releases](https://github.com/nmcu2780/bili-live-prophet/releases/latest) 下载最新的 `bili-live-prophet-v*.zip`，解压到一个固定的文件夹（之后别删）
+都在 [Releases](https://github.com/nmcu2780/bili-live-prophet/releases/latest) 下载。
+
+### 浏览器扩展
+
+1. 下载 `bili-live-prophet-v*.zip`，解压到一个固定的文件夹（之后别删）
 2. 打开浏览器的扩展管理页（Chrome：`chrome://extensions`，Edge：`edge://extensions`，其他 Chromium 内核浏览器同理）
 3. 打开「开发者模式」
 4. 点「加载已解压的扩展程序」，选择刚才解压出的文件夹
@@ -90,7 +126,23 @@ AI 可以查询这里的所有数据（当前预言、历史、直播间记录�
 
 **更新**：下载新版本解压后覆盖原文件夹，再在扩展管理页点这个扩展的「重新加载」。本地数据保存在浏览器里，覆盖文件不会丢失。
 
+### Android
+
+需要 Android 8 以上。
+
+1. 下载 `bili-live-prophet-v*-android.apk`，打开安装（第一次要允许浏览器或文件管理器安装应用）
+2. 打开 App，用 B 站 App 扫码登录
+3. 在「设置」里打开悬浮球，按提示允许「显示在其他应用上层」
+
+更新时直接覆盖安装。如果系统的深色模式让图标变黑、底色发灰，在系统深色模式的应用列表里把「直播预言」排除。
+
+### iOS
+
+需要 iOS 16 以上。`bili-live-prophet-v*-ios-unsigned.ipa` **没有签名**，不能直接安装，要用 AltStore、Sideloadly 这类工具以自己的 Apple ID 签名后安装；免费账号签的 7 天后要重签。
+
 ## 开发
+
+### 浏览器扩展
 
 从源码构建需要 Node.js 20+：
 
@@ -103,7 +155,7 @@ npm test           # 单元测试（vitest）
 npm run package    # 构建并打成 bili-live-prophet-v<版本>.zip
 ```
 
-发布：改好 `manifest.json` 和 `package.json` 的版本号，推送 `v<版本>` 标签后，GitHub Actions 会运行检查和测试，然后把 zip 发布到 Releases。
+发布：改好 `manifest.json`、`package.json`、`android/build.gradle.kts` 和 `ios/project.yml` 的版本号，把更新说明写进 `docs/releases/v<版本>.md`，推送 `v<版本>` 标签后，GitHub Actions 会运行检查和测试，然后把扩展的 zip 发布到 Releases。APK 要用正式签名，在本机打包后上传；ipa 取 `ios` 工作流的产物。
 
 | 目录 | 内容 |
 |---|---|
@@ -113,6 +165,25 @@ npm run package    # 构建并打成 bili-live-prophet-v<版本>.zip
 | `src/ui` | 界面（Shadow DOM，不受 B 站页面样式影响） |
 | `src/background` | 后台：直播间追踪（弹幕长连接）、AI 对话、MCP、模拟盘结算 |
 | `src/ai`, `src/mcp` | 模型调用与工具循环、MCP 桥接程序 |
+
+### Android
+
+需要 JDK 17–21 和 Android SDK 37（在 `local.properties` 里写 `sdk.dir`）。
+
+```bash
+./gradlew :android:assembleRelease         # APK 在 android/build/outputs/apk/release
+./gradlew :core:jvmTest :android:testDebugUnitTest
+./gradlew :android:recordRoborazziDebug    # 用虚构数据渲染每个页面的截图
+```
+
+没有 `keystore.properties` 时用调试签名，和 Releases 里的 APK 签名不同，不能互相覆盖安装。
+
+| 目录 | 内容 |
+|---|---|
+| `core` | Kotlin Multiplatform：题目模型、平台接口和 B 站实现、余额走势、PvZ、后台追踪，不依赖 Android |
+| `ui` | 安卓和 iOS 共用的 Compose 界面和 SQLite 存储，两边各自编译；系统相关的部分在 `Platform` 接口后面 |
+| `android` | 悬浮窗、前台服务等安卓专有的部分 |
+| `ios` | iOS 专有的部分和 Xcode 工程（XcodeGen），由 GitHub Actions 打包。`./gradlew :ios:compileKotlinIosArm64` 可以在 Linux 上检查编译 |
 
 ## 用到的接口
 
@@ -128,8 +199,9 @@ npm run package    # 构建并打成 bili-live-prophet-v<版本>.zip
 
 ## 隐私
 
-- 所有数据（预言历史、直播间记录、余额快照、AI 对话、设置）只存在浏览器扩展的本地存储里，不上传到任何服务器
-- 扩展只会访问 B 站接口、你自己填写并授权的模型接口，以及打开 PvZ 插件后的 pvzhe.com 关卡页（不带 Cookie）
+- 所有数据（预言历史、直播间记录、余额快照、AI 对话、设置）只存在浏览器扩展或手机 App 的本地存储里，不上传到任何服务器
+- 只会访问 B 站接口、你自己填写并授权的模型接口（仅扩展），以及打开 PvZ 插件后的 pvzhe.com 关卡页（不带 Cookie）
+- 手机版的登录 Cookie 用系统密钥加密保存，导出的数据里没有
 - MCP 桥接程序只监听 `127.0.0.1`，并且只接受浏览器扩展发起的连接，网页连不进来
 
 ## 致谢

@@ -30,4 +30,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "bili-live-prophet-$GITHUB_REF_NAME.zip" \
             --title "$GITHUB_REF_NAME" \
-            --notes "下载 \`bili-live-prophet-$GITHUB_REF_NAME.zip\`，解压后在浏览器扩展管理页打开「开发者模式」，点「加载已解压的扩展程序」选择解压出的文件夹。详见 README。"
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
