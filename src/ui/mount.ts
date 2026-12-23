@@ -44,7 +44,7 @@ export function mountUI(store: Store, actions: Actions): void {
   const style = el('style');
   style.textContent = css;
 
-  // 悬浮按钮（紫色水晶球 + 白色五角星），可拖动
+  // 悬浮按钮（紫色曲奇 + 白色五角星），可拖动
   const fab = el('div', 'bli-fab');
   fab.title = '预言（可拖动）';
   fab.appendChild(el('span', 'bli-fab-star'));

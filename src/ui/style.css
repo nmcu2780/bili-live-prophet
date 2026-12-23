@@ -42,36 +42,29 @@
   position: fixed;
   width: 48px;
   height: 48px;
-  border-radius: 50%;
-  /* 紫色水晶球：径向渐变（左上光源） */
-  background: radial-gradient(circle at 32% 28%, #e0c8ff 0%, #b48cff 35%, #8a5cf0 70%, #6a3fd6 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: grab;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25), inset 0 0 0 2px rgba(255, 255, 255, 0.6);
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.3));
   user-select: none;
   touch-action: none;
   transition: transform 0.15s ease;
   z-index: 3;
 }
 
-/* 高光：水晶球左上反光 */
+/* 曲奇形状的底，和手机版的悬浮球一样；左上光源 */
 .bli-fab::before {
   content: '';
   position: absolute;
-  top: 9px;
-  left: 11px;
-  width: 13px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  transform: rotate(-25deg);
-  pointer-events: none;
+  inset: 0;
+  background: radial-gradient(circle at 32% 28%, #e0c8ff 0%, #b48cff 35%, #8a5cf0 70%, #6a3fd6 100%);
+  clip-path: path('M24,0.682C25.752,0.682 27.504,1.31 28.891,2.568C30.302,3.845 32.16,4.522 34.061,4.45C37.805,4.306 41.045,7.022 41.554,10.738C41.813,12.624 42.797,14.333 44.304,15.499C47.266,17.798 48,21.965 46.003,25.133C44.986,26.746 44.645,28.69 45.048,30.552C45.84,34.214 43.723,37.877 40.157,39.024C38.342,39.605 36.83,40.872 35.942,42.562C34.195,45.874 30.221,47.318 26.75,45.902C24.989,45.182 23.011,45.182 21.25,45.902C17.779,47.318 13.805,45.874 12.058,42.562C11.17,40.872 9.658,39.605 7.843,39.024C4.277,37.877 2.16,34.214 2.952,30.552C3.355,28.69 3.014,26.746 1.997,25.133C0,21.965 0.734,17.798 3.696,15.499C5.203,14.333 6.187,12.624 6.446,10.738C6.955,7.022 10.195,4.306 13.939,4.45C15.84,4.522 17.698,3.845 19.109,2.568C20.496,1.31 22.248,0.682 24,0.682Z');
 }
 
 /* 中心白色五角星 */
 .bli-fab-star {
+  position: relative;
   width: 24px;
   height: 24px;
   background: #fff;
