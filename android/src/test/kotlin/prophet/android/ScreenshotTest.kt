@@ -198,8 +198,7 @@ class ScreenshotTest {
             FormRow.Plaza(Predict(1, "哪支队伍能取胜？", listOf(PredictOption("甲队", 64, true), PredictOption("乙队", 36)), Status.Settled, "863.4万", now - 90000, listOf(PredictBet("甲队", 45.5)), 45.5)),
             FormRow.Plaza(Predict(2, "谁能拿到年度第一？", listOf(PredictOption("选手一", 52), PredictOption("选手二", 30), PredictOption("其他", 18)), Status.Open, "221.8万", now + 90000, listOf(PredictBet("其他", null)))),
         ),
-        Summary(4, 2, 1, 2, 2, 33, 43, 10, 150, 43, -10, 2, 1, 435),
-        listOf(Predict(1, "", emptyList(), Status.Settled, "", 0, profit = 45.5), Predict(2, "", emptyList(), Status.Open, "", 0)),
+        Summary(4, 2, 1, 2, 2, 33), 2,
     ) {}
 
     private val plaza = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))

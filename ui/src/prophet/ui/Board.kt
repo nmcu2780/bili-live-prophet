@@ -80,7 +80,6 @@ import prophet.core.fmtNum
 import prophet.core.fmtSigned
 import prophet.core.localTime
 import prophet.core.next
-import prophet.core.pct
 import prophet.core.pendingStake
 import prophet.core.playerTitle
 import prophet.core.previous
@@ -220,22 +219,21 @@ sealed interface FormRow {
     }
 }
 
-/** live、plaza：符合条件的直播间的题的汇总，和官方市场的题 */
-class Form(val rows: List<FormRow>, val live: Summary, val plaza: List<Predict>, val onMore: () -> Unit)
+class Form(val rows: List<FormRow>, val live: Summary, val plazaCount: Int, val onMore: () -> Unit)
 
 @Composable
 private fun rememberForm(graph: Graph, version: Long, account: Long, f: FormFilter): Form {
     val repo = graph.repo
     var limit by remember(f) { mutableIntStateOf(PAGE_SIZE) }
-    val data by produceState(Form(emptyList(), Summary(), emptyList()) {}, version, account, f, limit) {
+    val data by produceState(Form(emptyList(), Summary(), 0) {}, version, account, f, limit) {
         val filter = f.query()
         val live = if (f.plazaOnly) emptyList() else repo.questions(account, filter, limit)
         val plaza = if (f.anchor == null) repo.predicts(account, filter) else emptyList()
         // 直播间的题只取了前 limit 条，合起来也只有前 limit 条是准的
         val rows = (live.map { FormRow.Live(it) } + plaza.map { FormRow.Plaza(it) }).sortedByDescending { it.time }.take(limit)
-        value = Form(rows, if (f.plazaOnly) Summary() else repo.summary(account, filter), plaza) {}
+        value = Form(rows, if (f.plazaOnly) Summary() else repo.summary(account, filter), plaza.size) {}
     }
-    return Form(data.rows, data.live, data.plaza) { if (data.rows.size >= limit) limit += PAGE_SIZE }
+    return Form(data.rows, data.live, data.plazaCount) { if (data.rows.size >= limit) limit += PAGE_SIZE }
 }
 
 // ---------- 页面 ----------
@@ -438,7 +436,7 @@ private fun Numbers(vararg items: Num) = Column(verticalArrangement = Arrangemen
     }
 }
 
-/** 一批直播间题目的统计；选中的直播间和筛选出来的题都用它 */
+/** 一个直播间的统计 */
 @Composable
 private fun SummaryStats(s: Summary) {
     Numbers(
@@ -497,16 +495,10 @@ private fun FormHeader(f: FormFilter, onFilter: (FormFilter) -> Unit, rooms: Lis
         TextButton({ more = !more }) { Text((if (more) "收起筛选" else "更多筛选") + if (f.extras > 0) "（已选 ${f.extras}）" else "") }
         if (f != FormFilter()) TextButton({ onFilter(FormFilter()) }) { Text("清除筛选") }
     }
-    if (!f.plazaOnly) SummaryStats(form.live)
-    if (f.anchor == null) {
-        val settled = form.plaza.mapNotNull { it.profit }
-        if (!f.plazaOnly) Text("官方市场", style = MaterialTheme.typography.titleSmall)
-        Numbers(
-            Num("参与", "${form.plaza.size}"), Num("已开奖", "${settled.size}"),
-            Num("赚钱的", if (settled.isEmpty()) "--" else "${pct(settled.count { it > 0 }, settled.size)}%"),
-            Num("盈亏", fmtSigned(settled.sum()), settled.sum().compareTo(0.0)),
-        )
-    }
+    val counts = listOfNotNull(
+        "直播间 ${form.live.total} 题，参与 ${form.live.played} 题".takeIf { !f.plazaOnly }, "官方市场参与 ${form.plazaCount} 题".takeIf { f.anchor == null },
+    )
+    Hint(counts.joinToString(" · "))
 }
 
 @Composable
