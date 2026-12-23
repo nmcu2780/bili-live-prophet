@@ -1,4 +1,4 @@
-import Prophet
+import ProphetKit
 import SwiftUI
 
 @main

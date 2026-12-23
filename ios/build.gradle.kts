@@ -9,7 +9,8 @@ plugins {
 kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
         it.binaries.framework {
-            baseName = "Prophet"
+            // 不能和 App 同名，否则 Swift 里 import 到的是 App 自己
+            baseName = "ProphetKit"
             isStatic = true
             linkerOpts("-lsqlite3")
         }

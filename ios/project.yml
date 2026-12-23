@@ -29,7 +29,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: false
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
-        OTHER_LDFLAGS: $(inherited) -framework Prophet -lsqlite3
+        OTHER_LDFLAGS: $(inherited) -framework ProphetKit -lsqlite3
         # 模拟器只编 Apple 芯片的
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     preBuildScripts:
