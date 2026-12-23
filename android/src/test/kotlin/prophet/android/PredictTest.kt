@@ -38,7 +38,7 @@ class PredictTest {
 
     @Test
     fun 旧版的库升级后数据还在() = runTest {
-        // 2.0.0 的库：没有预测市场的表，版本号是 1
+        // 2.0.0 的库：没有官方市场的表，版本号是 1
         context.openOrCreateDatabase("old.db", 0, null).use { db ->
             for (t in listOf("question", "bet", "sample", "balance", "pvz_snap", "pvz_tag", "kv")) {
                 val sql = java.io.File("../ui/sqldelight/prophet/db/Prophet.sq").readText()
@@ -53,7 +53,7 @@ class PredictTest {
     }
 
     @Test
-    fun 收集预测市场并按结果筛选() = runTest {
+    fun 收集官方市场并按结果筛选() = runTest {
         var requests = 0
         val http = HttpClient(
             MockEngine {

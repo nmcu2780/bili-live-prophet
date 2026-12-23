@@ -158,7 +158,7 @@ class BilibiliTest {
     }
 
     @Test
-    fun 预测市场我的数据() = runTest {
+    fun 官方市场我的数据() = runTest {
         val http = HttpClient(
             MockEngine {
                 val u = it.url.toString()
@@ -186,7 +186,7 @@ class BilibiliTest {
     }
 
     @Test
-    fun 预测市场的时间没有年份() {
+    fun 官方市场的时间没有年份() {
         val now = Instant.parse("2026-12-23T12:00:00Z").epochSeconds
         fun at(note: String, open: Boolean) = plazaTime(note, open, now).let { if (it == 0L) "" else "${Instant.fromEpochSeconds(it)}" }
         assertEquals("2026-12-25T10:30:00Z", at("硬币奖池：1.0亿　12月25日 18:30封盘", true))

@@ -175,7 +175,7 @@ class DbRepository(
         true
     }
 
-    // ---------- 预测市场 ----------
+    // ---------- 官方市场 ----------
 
     private fun Predict.row() = PredictRow(id, title, json.encodeToString(options), status.ordinal.toLong(), pool, time)
 

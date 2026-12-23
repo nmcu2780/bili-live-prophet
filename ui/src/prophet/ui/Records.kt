@@ -97,7 +97,7 @@ fun LiveRecord(q: Question, mode: CoinMode, gainOf: (Question, Int) -> Int) = Re
 /** 点开是详情和投注 */
 @Composable
 fun PredictRecord(p: Predict, open: Boolean, onClick: () -> Unit, detail: @Composable () -> Unit) = RecordFrame(
-    "预测市场", p.time, p.title,
+    "官方市场", p.time, p.title,
     p.options.map { o -> Side(o.name, o.gainPer100?.let { "约 +$it" }, o.answer, p.bets.any { it.name == o.name }) },
     p.profit?.takeIf { it != 0.0 }?.let { it > 0 },
     result = {

@@ -53,7 +53,7 @@ private fun PlazaRecord.toPredict() = Predict(
     id, title, options.map { PredictOption(it.first, null) }, state.status(), pool, time, options.map { PredictBet(it.first, it.second) }, profit,
 )
 
-/** 把预测市场的题收集到本机，展板才能和直播间的题一起筛选 */
+/** 把官方市场的题收集到本机，展板才能和直播间的题一起筛选 */
 class PlazaArchive(private val plaza: BiliPlaza, private val repo: Repository, private val nowSec: () -> Long) {
     private val _message = MutableStateFlow("")
 
@@ -81,7 +81,7 @@ class PlazaArchive(private val plaza: BiliPlaza, private val repo: Repository, p
             }
             _message.value = ""
         } catch (e: MarketException) {
-            _message.value = "收集预测市场时出错：${e.message}"
+            _message.value = "收集官方市场时出错：${e.message}"
         } finally {
             running.unlock()
         }
@@ -101,7 +101,7 @@ class PlazaArchive(private val plaza: BiliPlaza, private val repo: Repository, p
     private suspend fun syncAll(now: Long) {
         val shown = mutableListOf<PlazaCard>()
         for (page in 1..MAX_PAGES) {
-            _message.value = "正在收集预测市场的题目，已取 ${shown.count { it is PlazaPredict }} 道"
+            _message.value = "正在收集官方市场的题目，已取 ${shown.count { it is PlazaPredict }} 道"
             val r = plaza.list(0, PlazaState.All, PlazaOrder.Hot, page, shown)
             repo.savePredicts(r.cards.filterIsInstance<PlazaPredict>().map { it.toPredict(now) })
             shown += r.cards

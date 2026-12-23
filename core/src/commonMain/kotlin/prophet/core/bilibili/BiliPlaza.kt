@@ -54,7 +54,7 @@ data class PlazaDetail(
     val bets: List<PlazaBet>,
 )
 
-/** 我在预测市场的总成绩；balance、accuracy 没有时为 null */
+/** 我在官方市场的总成绩；balance、accuracy 没有时为 null */
 data class PlazaMine(
     val balance: Double?,
     /** 近半年盈亏 */

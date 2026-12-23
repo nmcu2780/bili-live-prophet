@@ -72,7 +72,7 @@ import prophet.core.startSec
 private const val PAGE_SIZE = 50
 
 /**
- * 从上到下三块：总数据和余额曲线；数据统计（选一个直播间、个人、预测市场）；预测表单（直播间和预测市场的题一起筛选）。
+ * 从上到下三块：总数据和余额曲线；数据统计（选一个直播间、个人、官方市场）；预测表单（直播间和官方市场的题一起筛选）。
  */
 @Composable
 fun BoardPane(graph: Graph) {
@@ -88,7 +88,7 @@ fun BoardPane(graph: Graph) {
         value = if (account == 0L) PlazaSummary(error = "登录 B 站后才能看") else try {
             PlazaSummary(graph.plaza.mine())
         } catch (e: MarketException) {
-            PlazaSummary(error = "取不到预测市场的数据：${e.message}")
+            PlazaSummary(error = "取不到官方市场的数据：${e.message}")
         }
     }
     // 第一次要取几十页，离开这一页也接着取完
@@ -131,14 +131,14 @@ fun BoardPane(graph: Graph) {
     )
 }
 
-/** 预测市场的总成绩；两个都没有就是正在取 */
+/** 官方市场的总成绩；两个都没有就是正在取 */
 class PlazaSummary(val mine: PlazaMine? = null, val error: String = "")
 
 class TotalData(val balance: BalanceView, val all: Summary, val today: Summary)
 
 // ---------- 表单的数据 ----------
 
-/** 看哪里的题：全部、预测市场，或者某个直播间 */
+/** 看哪里的题：全部、官方市场，或者某个直播间 */
 data class FormFilter(val plazaOnly: Boolean = false, val anchor: String? = null, val span: Span = ALL, val outcome: Outcome = Outcome.All) {
     companion object {
         val Saver = listSaver<FormFilter, Any>(
@@ -298,7 +298,7 @@ fun BoardContent(
         }
         if (form.later.isNotEmpty()) {
             item("later") {
-                TextButton({ later = !later }) { Text(if (later) "收起还没封盘的预测市场题" else "还有 ${form.later.size} 道预测市场的题明天以后封盘，点开看") }
+                TextButton({ later = !later }) { Text(if (later) "收起还没封盘的官方市场题" else "还有 ${form.later.size} 道官方市场的题明天以后封盘，点开看") }
             }
             if (later) form.later.forEach(::predict)
         }
@@ -331,7 +331,7 @@ private fun Numbers(vararg items: Pair<String, String>, gain: @Composable () -> 
 @Composable
 private fun PlazaPanel(s: PlazaSummary, onReload: () -> Unit) = Panel {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("预测市场总数据", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text("官方市场总数据", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         TextButton(onReload) { Text("刷新") }
     }
     val m = s.mine
@@ -343,13 +343,13 @@ private fun PlazaPanel(s: PlazaSummary, onReload: () -> Unit) = Panel {
 
 @Composable
 private fun FilterPanel(f: FormFilter, onFilter: (FormFilter) -> Unit, rooms: List<AnchorCount>, form: Form, collecting: String) = Panel {
-    val sources = listOf(FormFilter() to "全部直播间和预测市场", FormFilter(plazaOnly = true) to "预测市场") +
+    val sources = listOf(FormFilter() to "全部直播间和官方市场", FormFilter(plazaOnly = true) to "官方市场") +
         rooms.map { FormFilter(anchor = it.name) to "${it.name.ifEmpty { "未知主播" }}（${it.count} 题）" }
     Dropdown(sources, FormFilter(f.plazaOnly, f.anchor)) { onFilter(f.copy(plazaOnly = it.plazaOnly, anchor = it.anchor)) }
     SpanFilter(f.span) { onFilter(f.copy(span = it)) }
     Segments(Outcome.entries.map { it to it.label }, f.outcome) { onFilter(f.copy(outcome = it)) }
     val counts = listOfNotNull(
-        "直播间 ${form.live.total} 题".takeIf { !f.plazaOnly }, "预测市场 ${form.plazaCount} 题".takeIf { f.anchor == null },
+        "直播间 ${form.live.total} 题".takeIf { !f.plazaOnly }, "官方市场 ${form.plazaCount} 题".takeIf { f.anchor == null },
         "直播间参与 ${form.live.played} 题".takeIf { form.live.played > 0 },
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -409,7 +409,7 @@ private fun SpanFilter(span: Span, onChange: (Span) -> Unit) {
             onChange(
                 when (it) {
                     Span.Kind.All -> ALL
-                    // 到今天结束为止：预测市场的题有今后才封盘的
+                    // 到今天结束为止：官方市场的题有今后才封盘的
                     Span.Kind.Today -> Span(it, today.startSec(), today.next().startSec())
                     Span.Kind.Week -> Span(it, now - 7 * 86400, today.next().startSec())
                     Span.Kind.Month -> Span(it, now - 30 * 86400, today.next().startSec())

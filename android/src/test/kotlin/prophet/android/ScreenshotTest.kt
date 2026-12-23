@@ -250,8 +250,8 @@ class ScreenshotTest {
         assertEquals("另一个主播", room)
 
         // 筛选：下拉框、日期、结果，互不影响
-        click("全部直播间和预测市场")
-        click("预测市场", index = 0)
+        click("全部直播间和官方市场")
+        click("官方市场", index = 0)
         assertEquals(FormFilter(plazaOnly = true), filter)
         click("仅亏损")
         assertEquals(FormFilter(plazaOnly = true, outcome = Outcome.Loss), filter)
@@ -259,7 +259,7 @@ class ScreenshotTest {
         // 没参与的题也有两边的盈利
         compose.onAllNodesWithText("+7").onFirst().assertExists()
         compose.onNodeWithText("明天之后封盘的题").assertDoesNotExist()
-        click("还有 1 道预测市场的题明天以后封盘，点开看")
+        click("还有 1 道官方市场的题明天以后封盘，点开看")
         click("明天之后封盘的题")
         compose.onNodeWithText("详情3").assertExists()
     }

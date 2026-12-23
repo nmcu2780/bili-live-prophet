@@ -17,7 +17,7 @@ data class PredictOption(val name: String, val percent: Int?, val answer: Boolea
 @Serializable
 data class PredictBet(val name: String, val profit: Double?)
 
-/** 预测市场的一道题。time：开奖时间，没开奖是封盘时间 */
+/** 官方市场的一道题。time：开奖时间，没开奖是封盘时间 */
 data class Predict(
     val id: Long, val title: String, val options: List<PredictOption>, val status: Status, val pool: String, val time: Long,
     /** 我投过的；没参与为空 */

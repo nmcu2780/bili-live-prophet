@@ -58,7 +58,7 @@ CREATE TABLE pvz_tag (
 ) WITHOUT ROWID;
 CREATE INDEX pvz_tag_anchor ON pvz_tag(anchor_id);
 
--- 预测市场的题；time：开奖时间，没开奖是封盘时间
+-- 官方市场的题；time：开奖时间，没开奖是封盘时间
 CREATE TABLE predict (
   id INTEGER NOT NULL PRIMARY KEY,
   title TEXT NOT NULL,

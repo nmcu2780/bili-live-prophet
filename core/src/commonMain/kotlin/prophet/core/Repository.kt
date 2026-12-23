@@ -60,7 +60,7 @@ interface Repository {
     suspend fun predicts(account: Long, filter: QuestionFilter, limit: Int): List<Predict>
     suspend fun predictCount(account: Long, filter: QuestionFilter): Int
 
-    /** 上次把预测市场全部取完的时间（秒）；没取过为 0 */
+    /** 上次把官方市场全部取完的时间（秒）；没取过为 0 */
     suspend fun predictsSyncedAt(): Long
     suspend fun setPredictsSyncedAt(sec: Long)
 
