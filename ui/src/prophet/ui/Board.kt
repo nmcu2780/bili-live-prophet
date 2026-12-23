@@ -144,11 +144,11 @@ private fun TotalPane(graph: Graph, state: LiveState, settings: Settings, versio
         val known = (listOfNotNull(state.room) + settings.tracked).map { it.anchorName }.distinct()
         value = known.map { name -> recorded.find { it.name == name } ?: AnchorCount(name, 0) } + recorded.filter { it.name !in known }
     }
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    // null 是全部直播间
+    var anchor by rememberSaveable { mutableStateOf<String?>(null) }
     val names = rooms ?: return
-    val anchor = picked ?: names.firstOrNull()?.name
     val roomStat by produceState(Summary(), version, account, anchor) {
-        value = if (anchor == null) Summary() else repo.summary(account, QuestionFilter(anchor))
+        value = repo.summary(account, QuestionFilter(anchor))
     }
     val room by produceState<Room?>(null, version, anchor, state.room, settings.tracked) {
         // 以前记过的直播间也能重新追踪
@@ -159,7 +159,7 @@ private fun TotalPane(graph: Graph, state: LiveState, settings: Settings, versio
     val form = rememberForm(graph, version, account, filter)
     val tickets by produceState(emptyList<Int>(), version) { value = repo.tickets() }
     TotalContent(
-        total ?: return, range, { range = it }, names, anchor, { picked = it }, roomStat, plaza, onPlaza,
+        total ?: return, range, { range = it }, names, anchor, { anchor = it }, roomStat, plaza, onPlaza,
         filter, { filter = it }, tickets, form, settings.coinMode, graph.market::expectedGain,
         track = { room?.let { TrackRow(graph, it, state, settings) } },
         detail = { PredictDetail(graph, it.id) {} },
@@ -290,7 +290,7 @@ private class Sheet(private val scope: LazyListScope) {
 @Composable
 fun TotalContent(
     d: TotalData, range: ChartRange, onRange: (ChartRange) -> Unit,
-    rooms: List<AnchorCount>, room: String?, onRoom: (String) -> Unit, roomStat: Summary, plaza: PlazaSummary, onPlaza: () -> Unit,
+    rooms: List<AnchorCount>, room: String?, onRoom: (String?) -> Unit, roomStat: Summary, plaza: PlazaSummary, onPlaza: () -> Unit,
     filter: FormFilter, onFilter: (FormFilter) -> Unit, tickets: List<Int>, form: Form, mode: CoinMode, gainOf: (Question, Int) -> Int,
     track: @Composable () -> Unit, detail: @Composable (Predict) -> Unit,
 ) {
@@ -339,12 +339,13 @@ fun TotalContent(
         block("room") {
             Panel {
                 Text("各直播间", style = MaterialTheme.typography.titleSmall)
-                if (room == null) {
+                if (rooms.isEmpty()) {
                     Hint("还没有直播间的记录")
                 } else {
-                    Dropdown(rooms.map { it.name to "${it.name.ifEmpty { "未知主播" }}（${it.count} 题）" }, room, onRoom)
+                    val all = listOf<Pair<String?, String>>(null to "全部直播间（${rooms.sumOf { it.count }} 题）")
+                    Dropdown(all + rooms.map { it.name to "${it.name.ifEmpty { "未知主播" }}（${it.count} 题）" }, room, onRoom)
                     SummaryStats(roomStat)
-                    track()
+                    if (room != null) track()
                 }
             }
         }
@@ -436,7 +437,7 @@ private fun Numbers(vararg items: Num) = Column(verticalArrangement = Arrangemen
     }
 }
 
-/** 一个直播间的统计 */
+/** 一个或全部直播间的统计 */
 @Composable
 private fun SummaryStats(s: Summary) {
     Numbers(

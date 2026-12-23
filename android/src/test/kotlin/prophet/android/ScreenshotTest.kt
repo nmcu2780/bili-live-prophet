@@ -204,13 +204,17 @@ class ScreenshotTest {
     private val plaza = PlazaSummary(PlazaMine(3260.4, 128.5, 62.5, 1200.0, 1328.5))
 
     @Composable
-    private fun Board(onRoom: (String) -> Unit = {}, onFilter: (FormFilter) -> Unit = {}) {
+    private fun Board(onRoom: (String?) -> Unit = {}, onFilter: (FormFilter) -> Unit = {}) {
         val s = Summary(101, 101, 40, 101, 59, 720, 1340, 620)
         var filter by remember { mutableStateOf(FormFilter()) }
+        var room by remember { mutableStateOf<String?>(null) }
         MainFrame(Page.Board, true, {}) {
             TotalContent(
                 TotalData(balanceView(emptyList(), sessions(), 3260, 50, ChartRange.Week, now), s, Summary(6, 6, 2, 6, 4, 32)),
-                ChartRange.Week, {}, listOf(AnchorCount("示例主播", 320), AnchorCount("另一个主播", 96)), "示例主播", onRoom,
+                ChartRange.Week, {}, listOf(AnchorCount("示例主播", 320), AnchorCount("另一个主播", 96)), room, {
+                    room = it
+                    onRoom(it)
+                },
                 Summary(320, 300, 140, 68, 41, 612, 900, 288, 1700, 96, -50, 298, 253, 1240), plaza, {},
                 filter, {
                     filter = it
@@ -238,7 +242,7 @@ class ScreenshotTest {
     @Test
     @Config(qualifiers = "w412dp-h3400dp")
     fun 展板_统计和表单() {
-        var room = ""
+        var room: String? = ""
         var filter = FormFilter()
         fun click(text: String, index: Int = 0) {
             compose.onAllNodesWithText(text)[index].performClick()
@@ -249,10 +253,16 @@ class ScreenshotTest {
         compose.onNodeWithText("韭菜").assertExists()
         click("称号")
 
-        click("示例主播（320 题）")
+        // 默认是全部直播间，没有追踪开关
+        compose.onNodeWithText("直播中 · 记录中").assertDoesNotExist()
+        click("全部直播间（416 题）")
         shot("board-dropdown")
         click("另一个主播（96 题）")
         assertEquals("另一个主播", room)
+        compose.onNodeWithText("直播中 · 记录中").assertExists()
+        click("另一个主播（96 题）")
+        click("全部直播间（416 题）")
+        assertEquals(null, room)
 
         // 筛选：下拉框、日期、结果，互不影响
         click("全部直播间和官方市场")
